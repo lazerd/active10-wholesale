@@ -60,6 +60,7 @@ export default function App() {
   const [recs, setRecs] = useState<string[]>([]);
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [loading, setLoading] = useState(true);
+  const [slow, setSlow] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
@@ -152,11 +153,31 @@ export default function App() {
     try { if (!inv) inv = localStorage.getItem("a10_invite") || ""; else localStorage.setItem("a10_invite", inv); } catch {}
     if (inv) { setInviteCode(inv.toLowerCase()); setAuthView("apply"); if (p.get("invite")) window.history.replaceState({}, "", window.location.pathname); }
 
-    supabase.auth.getSession().then(({ data: { session: s } }) => {
-      setSession(s);
-      if (s) loadUserData(s);
-      else setLoading(false);
-    });
+    // Paint right away from the login this device already remembers, instead
+    // of holding the splash until the token refresh and role lookups come
+    // back (several round trips, slow on a phone). Everything is re-verified
+    // in the background and the database enforces access either way.
+    let stored: any = null;
+    try {
+      const k = Object.keys(localStorage).find(x => /^sb-.+-auth-token$/.test(x));
+      stored = k ? JSON.parse(localStorage.getItem(k) || "null") : null;
+    } catch {}
+    if (stored?.user?.id) { setSession(stored); loadUserData(stored); }
+    else if (!/access_token=|error=/.test(window.location.hash)) setLoading(false);
+
+    supabase.auth.getSession().then(({ data: { session: s }, error }) => {
+      if (s) {
+        setSession(s);
+        if (s.user.id !== loadedUserId.current) loadUserData(s);
+      } else if (!error) {
+        // The remembered login is gone for good: back to the sign-in screen.
+        loadSeq.current++;
+        loadedUserId.current = null;
+        setSession(null); setIsAdmin(false); setIsAffiliate(false); setCustomer(null);
+        setLoading(false);
+      }
+      // On a network error keep whatever is painted; supabase-js retries.
+    }).catch(() => {});
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, s) => {
       // Defer ALL work out of this callback: supabase-js holds its auth lock
@@ -166,6 +187,8 @@ export default function App() {
         // Arrived from an emailed reset link: open Change Password for them.
         if (event === "PASSWORD_RECOVERY") setShowChangePw(true);
         if (event === "SIGNED_OUT") {
+          loadSeq.current++;
+          clearBootCache();
           loadedUserId.current = null;
           setSession(null);
           setLoading(false);
@@ -190,7 +213,15 @@ export default function App() {
   }, []);
   // ─────────────────────────────────────────────────────────────────────────
 
-  useEffect(() => { supabase.from("products").select("*").eq("active", true).order("sort_order").then(({ data }) => { if (data) setProducts(data as Product[]); }); }, []);
+  // Catalog: show the last copy this device saw immediately, then refresh it.
+  useEffect(() => {
+    let had = "";
+    try { had = localStorage.getItem("a10_products") || ""; const c = JSON.parse(had || "null"); if (Array.isArray(c) && c.length) setProducts(c as Product[]); else had = ""; } catch { had = ""; }
+    supabase.from("products").select("*").eq("active", true).order("sort_order").then(({ data }) => { if (!data) return; const now = JSON.stringify(data); if (now === had) return; setProducts(data as Product[]); try { localStorage.setItem("a10_products", now); } catch {} });
+  }, []);
+  // If the splash is still up after 8 seconds, offer a way out.
+  useEffect(() => { if (!loading) { setSlow(false); return; } const t = setTimeout(() => setSlow(true), 8000); return () => clearTimeout(t); }, [loading]);
+  useEffect(() => { if (!isAdmin) return; fetch("/api/qb/status").then(r => r.json()).then(d => setQbConnected(d.connected)).catch(() => {}); }, [isAdmin]);
   // Render the Cloudflare Turnstile (CAPTCHA) widget on the application form. No-op until
   // NEXT_PUBLIC_TURNSTILE_SITE_KEY is set, so the form keeps working before keys are configured.
   useEffect(() => {
@@ -237,8 +268,9 @@ export default function App() {
   useEffect(() => { if (!customer || isAdmin || isAffiliate) { setCreditBalance({ available: 0, pending: 0 }); return; } let active = true; (async () => { const { data: s } = await supabase.auth.getSession(); const token = s.session?.access_token; if (!token) return; try { const r = await fetch("/api/credit/balance", { headers: { Authorization: `Bearer ${token}` } }); const d = await r.json(); if (active) setCreditBalance({ available: Number(d.available) || 0, pending: Number(d.pending) || 0 }); } catch {} })(); return () => { active = false; }; }, [customer, orderSuccess]);
   // Frequently-bought-together recommendations for the cart.
   useEffect(() => { if (view !== "cart") return; const ids = Object.entries(cart).filter(([, q]) => q > 0).map(([id]) => id); if (ids.length === 0) { setRecs([]); return; } let active = true; fetch("/api/recommendations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productIds: ids }) }).then(r => r.json()).then(d => { if (active) setRecs((d.productIds || []).filter((id: string) => !ids.includes(id))); }).catch(() => {}); return () => { active = false; }; }, [view, cart]);
-  useEffect(() => { const p = new URLSearchParams(window.location.search); if (p.get("qb_connected") === "true") { setQbConnected(true); setQbMessage({ text: "QuickBooks connected successfully!", ok: true }); window.history.replaceState({}, "", window.location.pathname); } if (p.get("qb_error")) { setQbMessage({ text: `QuickBooks connection failed: ${p.get("qb_error")}`, ok: false }); window.history.replaceState({}, "", window.location.pathname); } if (p.get("gmail_connected") || p.get("gmail_error")) { window.history.replaceState({}, "", window.location.pathname); } fetch("/api/qb/status").then(r => r.json()).then(d => setQbConnected(d.connected)).catch(() => {}); }, []);
+  useEffect(() => { const p = new URLSearchParams(window.location.search); if (p.get("qb_connected") === "true") { setQbConnected(true); setQbMessage({ text: "QuickBooks connected successfully!", ok: true }); window.history.replaceState({}, "", window.location.pathname); } if (p.get("qb_error")) { setQbMessage({ text: `QuickBooks connection failed: ${p.get("qb_error")}`, ok: false }); window.history.replaceState({}, "", window.location.pathname); } if (p.get("gmail_connected") || p.get("gmail_error")) { window.history.replaceState({}, "", window.location.pathname); } }, []);
 
+  const clearBootCache = () => { try { Object.keys(localStorage).filter(k => k.startsWith("a10_role_") || k.startsWith("a10_cust_")).forEach(k => localStorage.removeItem(k)); } catch {} };
   const loadUserData = async (s: any) => {
     // Claim this user immediately so duplicate auth events don't start a
     // second concurrent load; bump the sequence so any older in-flight load
@@ -248,9 +280,20 @@ export default function App() {
     // Remembered admin role: paint the dashboard right away and fetch its
     // tables in the background while the role is re-verified below.
     const roleKey = "a10_role_" + s.user.id;
-    let cachedAdmin = false;
-    try { cachedAdmin = localStorage.getItem(roleKey) === "admin"; } catch {}
-    if (cachedAdmin) { setIsAdmin(true); setLoading(false); loadAdminData(); } else setLoading(true);
+    const custKey = "a10_cust_" + s.user.id;
+    let cachedAdmin = false, cachedAffiliate = false, cachedCust: Customer | null = null;
+    try {
+      const role = localStorage.getItem(roleKey);
+      cachedAdmin = role === "admin"; cachedAffiliate = role === "affiliate";
+      const c = JSON.parse(localStorage.getItem(custKey) || "null");
+      if (c && c.id && c.email) cachedCust = c as Customer;
+    } catch {}
+    // Same for a remembered customer or affiliate: show their page now.
+    if (cachedCust) setCustomer(cachedCust);
+    if (cachedAdmin) { setIsAdmin(true); setLoading(false); loadAdminData(); }
+    else if (cachedCust) setLoading(false);
+    else if (cachedAffiliate) { setIsAffiliate(true); setLoading(false); }
+    else setLoading(true);
     const email = s.user.email;
     // The admin lookup is case-insensitive: an address capitalized differently
     // in admin_emails than in the JWT used to silently drop the user on the
@@ -259,31 +302,48 @@ export default function App() {
     // email) would pattern-match somebody else's admin row.
     const adminQ = () => supabase.from("admin_emails").select("email");
     try {
-      let [adRes, cdRes] = await Promise.all([
-        adminQ(),
-        supabase.from("customers").select("*").eq("email", email).maybeSingle(),
-      ]);
+      // One request answers "who is this": admin? customer row? affiliate?
+      // (portal_boot runs with the caller's own permissions.) If it is
+      // unavailable, fall back to the separate lookups below.
+      let ad = false, cd: Customer | null = null, af = false, cdFailed = false;
+      const boot = await supabase.rpc("portal_boot");
       if (seq !== loadSeq.current) return;
-      // A transient error on the admin lookup used to silently demote the
-      // admin to the storefront. Retry once; if it still fails, keep whatever
-      // role we already had rather than guessing wrong.
-      if (adRes.error) {
-        adRes = await adminQ();
+      if (!boot.error && boot.data && typeof boot.data === "object") {
+        const b = boot.data as { is_admin?: boolean; customer?: Customer | null; is_affiliate?: boolean };
+        ad = !!b.is_admin; cd = b.customer || null; af = !ad && !cd && !!b.is_affiliate;
+      } else {
+        let [adRes, cdRes] = await Promise.all([
+          adminQ(),
+          supabase.from("customers").select("*").eq("email", email).maybeSingle(),
+        ]);
         if (seq !== loadSeq.current) return;
-        if (adRes.error) { loadedUserId.current = null; setLoading(false); return; }
+        // A transient error on the admin lookup used to silently demote the
+        // admin to the storefront. Retry once; if it still fails, keep whatever
+        // role we already had rather than guessing wrong.
+        if (adRes.error) {
+          adRes = await adminQ();
+          if (seq !== loadSeq.current) return;
+          if (adRes.error) { loadedUserId.current = null; setLoading(false); return; }
+        }
+        const target = (email || "").toLowerCase();
+        ad = (adRes.data || []).some((r: { email: string | null }) => (r.email || "").toLowerCase() === target);
+        cdFailed = !!cdRes.error;
+        cd = cdRes.error ? cachedCust : (cdRes.data as Customer | null);
+        if (!ad && !cd) {
+          const { data: afRows } = await supabase.from("affiliates").select("id").limit(1);
+          if (seq !== loadSeq.current) return;
+          af = !!(afRows && afRows.length);
+        }
       }
-      const target = (email || "").toLowerCase();
-      const ad = (adRes.data || []).some((r: { email: string | null }) => (r.email || "").toLowerCase() === target);
-      const cd = cdRes.error ? null : cdRes.data;
       setIsAdmin(!!ad);
-      try { if (ad) localStorage.setItem(roleKey, "admin"); else localStorage.removeItem(roleKey); } catch {}
+      try {
+        if (ad) localStorage.setItem(roleKey, "admin"); else if (af) localStorage.setItem(roleKey, "affiliate"); else localStorage.removeItem(roleKey);
+        if (cd) localStorage.setItem(custKey, JSON.stringify(cd)); else if (!cdFailed) localStorage.removeItem(custKey);
+      } catch {}
       if (cachedAdmin && !ad) { setCustomers([]); setApplications([]); setOrders([]); }
-      setCustomer(cd ? (cd as Customer) : null);
-      if (!ad && !cd) {
-        const { data: af } = await supabase.from("affiliates").select("id").limit(1);
-        if (seq !== loadSeq.current) return;
-        setIsAffiliate(!!(af && af.length));
-      } else setIsAffiliate(false);
+      // Unchanged from the remembered copy: leave it alone so nothing refetches.
+      if (!(cd && cachedCust && JSON.stringify(cd) === JSON.stringify(cachedCust))) setCustomer(cd ? (cd as Customer) : null);
+      setIsAffiliate(af);
       // Don't hold the screen on the admin tables; they fill in as they arrive.
       if (ad && !cachedAdmin) loadAdminData();
     } catch {
@@ -318,7 +378,7 @@ export default function App() {
   const changePassword = async () => { if (newPw.length < 6) { setPwMsg("Password must be at least 6 characters."); return; } const { error } = await supabase.auth.updateUser({ password: newPw }); if (!error) { setPwMsg("Password updated!"); setNewPw(""); setTimeout(() => { setShowChangePw(false); setPwMsg(""); }, 2000); } else setPwMsg("Error: " + error.message); };
   const forgotPassword = async () => { if (!resetEmail) { setResetMsg("Enter your email."); return; } try { const r = await fetch("/api/forgot-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: resetEmail }) }); const d = await r.json(); if (d.ok) setResetMsg("Reset link sent! Check your inbox."); else setResetMsg("Error: " + (d.error || "Could not send reset email.")); } catch { setResetMsg("Error: Could not send reset email."); } };
   const login = async () => { setLoginError(""); const e = loginForm.email.trim().toLowerCase(), p = loginForm.password.trim(); if (!e || !p) { setLoginError("Please enter your credentials."); return; } const { error } = await supabase.auth.signInWithPassword({ email: e, password: p }); if (error) setLoginError(error.message === "Invalid login credentials" ? "Invalid email or password." : error.message); };
-  const logout = async () => { await supabase.auth.signOut(); setSession(null); setIsAdmin(false); setIsAffiliate(false); setCustomer(null); setLoginForm({ email: "", password: "" }); setView("shop"); setCart({}); setSelectedCustomer(null); setAppliedCode(""); setAppliedPct(0); setAppliedFreeShip(false); setAppliedType(""); setAppliedSamples(0); setApplyCreditOn(false); setCodeInput(""); setCodeMsg(null); };
+  const logout = async () => { clearBootCache(); await supabase.auth.signOut(); setSession(null); setIsAdmin(false); setIsAffiliate(false); setCustomer(null); setLoginForm({ email: "", password: "" }); setView("shop"); setCart({}); setSelectedCustomer(null); setAppliedCode(""); setAppliedPct(0); setAppliedFreeShip(false); setAppliedType(""); setAppliedSamples(0); setApplyCreditOn(false); setCodeInput(""); setCodeMsg(null); };
 
   const submitApplication = async () => { if (TURNSTILE_SITE_KEY && !capToken) { alert("Please complete the verification challenge below."); return; } const r = { name: appForm.name, email: appForm.email, phone: appForm.phone, business: appForm.business, address: appForm.address, city: appForm.city, state: appForm.state, zip: appForm.zip, type: appForm.type, ...(refSlug ? { affiliate_slug: refSlug } : {}), ...(inviteCode ? { referred_by_code: inviteCode } : {}) }; try { const res = await fetch("/api/apply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...r, captchaToken: capToken }) }); const d = await res.json(); if (d.ok) { setAppSubmitted(true); fetch("/api/webhook", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "application", record: r }) }).catch(() => {}); } else { alert("Error: " + (d.error || "Could not submit application. Please try again.")); if (TURNSTILE_SITE_KEY) { try { (window as any).turnstile?.reset(); } catch {} setCapToken(""); } } } catch { alert("Could not submit application. Please check your connection and try again."); } };
 
@@ -449,7 +509,7 @@ const submitManualOrder = async () => { if (!manualCustomerId) { alert("Select a
   const btnP: React.CSSProperties = { padding: "10px 22px", background: `linear-gradient(135deg,${B},${BL})`, border: "none", borderRadius: 10, color: "white", fontWeight: 600, fontSize: 13, cursor: "pointer" };
   const btnS: React.CSSProperties = { padding: "8px 16px", background: "rgba(255,255,255,.06)", border: `1px solid ${B}33`, borderRadius: 8, color: "rgba(255,255,255,.6)", fontSize: 13, cursor: "pointer" };
 
-  if (loading) return (<div style={{ ...bg, display: "flex", alignItems: "center", justifyContent: "center" }}>{fonts}{css}<div style={{ textAlign: "center", animation: "su .5s ease" }}><div style={{ width: 48, height: 48, borderRadius: 12, background: `linear-gradient(135deg,${B},${BL})`, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 900, fontSize: 18, color: "white", margin: "0 auto 16px" }}>A10</div><p style={{ color: "rgba(255,255,255,.5)", fontSize: 14 }}>Loading...</p></div></div>);
+  if (loading) return (<div style={{ ...bg, display: "flex", alignItems: "center", justifyContent: "center" }}>{fonts}{css}<div style={{ textAlign: "center", animation: "su .5s ease" }}><div style={{ width: 48, height: 48, borderRadius: 12, background: `linear-gradient(135deg,${B},${BL})`, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 900, fontSize: 18, color: "white", margin: "0 auto 16px" }}>A10</div><p style={{ color: "rgba(255,255,255,.5)", fontSize: 14 }}>Loading...</p>{slow && <div style={{ marginTop: 18 }}><p style={{ color: "rgba(255,255,255,.5)", fontSize: 13, marginBottom: 10 }}>This is taking longer than usual.</p><button onClick={() => window.location.reload()} className="bh" style={btnS}>Try again</button></div>}</div></div>);
 
   if (orderSuccess) return (<div style={{ ...bg, display: "flex", alignItems: "center", justifyContent: "center" }}>{fonts}{css}<div style={{ textAlign: "center", padding: 40, maxWidth: 500, animation: "su .5s ease" }}><div style={{ width: 80, height: 80, borderRadius: "50%", background: `linear-gradient(135deg,${GR},#00D2A0)`, display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 24px", fontSize: 36 }}>✓</div><h1 style={{ fontFamily: "'Playfair Display',serif", fontSize: 32, marginBottom: 12 }}>Order Submitted!</h1><p style={{ color: "rgba(255,255,255,.7)", fontSize: 16, lineHeight: 1.6, marginBottom: 32 }}>Your wholesale order has been sent to Active Formulations.</p><button onClick={() => { setOrderSuccess(false); setCart({}); setView("shop"); setAppliedCode(""); setAppliedPct(0); setAppliedFreeShip(false); setAppliedType(""); setAppliedSamples(0); setApplyCreditOn(false); setCodeInput(""); setCodeMsg(null); }} className="bh" style={{ ...btnP, padding: "14px 32px", fontSize: 15, fontWeight: 700 }}>Continue Shopping</button></div></div>);
 
