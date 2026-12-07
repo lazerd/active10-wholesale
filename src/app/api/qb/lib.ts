@@ -10,56 +10,45 @@ const QB_BASE =
     ? "https://sandbox-quickbooks.api.intuit.com"
     : "https://quickbooks.api.intuit.com";
 
-export async function getQBTokens() {
-  const { data, error } = await supabase
-    .from("qb_tokens")
-    .select("*")
-    .eq("id", "default")
-    .single();
-
-  if (error || !data) return null;
-
-  if (new Date(data.expires_at) < new Date(Date.now() + 5 * 60 * 1000)) {
-    const refreshRes = await fetch("https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer", {
+// ONE refresh at a time, across every app that shares this row (wholesale portal, Shopify sync, PLUS store).
+// Intuit rotates the refresh token on use. On 12/7/26 two apps refreshed in the same second, the older answer was saved
+// last, and QuickBooks rejected everything an hour later. So: claim the row first (compare-and-swap on updated_at),
+// and anyone who loses the claim waits and re-reads instead of calling Intuit.
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function sharedQbTokens(sb: any, windowMs: number, force = false): Promise<{ access_token: string; realm_id: string } | null> {
+  for (let i = 0; i < 8; i++) {
+    const { data, error } = await sb.from("qb_tokens").select("*").eq("id", "default").single();
+    if (error || !data) return null;
+    const fresh = new Date(data.expires_at).getTime() > Date.now() + windowMs;
+    const justTouched = Date.now() - new Date(data.updated_at).getTime() < 20_000;
+    if (fresh && (!force || justTouched || i > 0)) return { access_token: data.access_token, realm_id: data.realm_id };
+    if (!fresh && justTouched) { await sleep(1500); continue; } // someone else is mid-refresh
+    const { data: won } = await sb.from("qb_tokens").update({ updated_at: new Date().toISOString() }).eq("id", "default").eq("updated_at", data.updated_at).select("id");
+    if (!won?.length) { await sleep(1500); continue; }
+    const res = await fetch("https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer", {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
-        Authorization: `Basic ${Buffer.from(
-          `${process.env.QB_CLIENT_ID}:${process.env.QB_CLIENT_SECRET}`
-        ).toString("base64")}`,
+        Authorization: `Basic ${Buffer.from(`${process.env.QB_CLIENT_ID}:${process.env.QB_CLIENT_SECRET}`).toString("base64")}`,
         Accept: "application/json",
       },
-      body: new URLSearchParams({
-        grant_type: "refresh_token",
-        refresh_token: data.refresh_token,
-      }),
+      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: data.refresh_token }),
+      cache: "no-store",
     });
-
-    if (!refreshRes.ok) {
-      console.error("QB token refresh failed:", await refreshRes.text());
+    if (!res.ok) {
+      console.error("QB token refresh failed:", res.status, (await res.text()).slice(0, 200));
       return null;
     }
-
-    const newTokens = await refreshRes.json();
-    const expiresAt = new Date(Date.now() + newTokens.expires_in * 1000).toISOString();
-
-    await supabase.from("qb_tokens").update({
-      access_token: newTokens.access_token,
-      refresh_token: newTokens.refresh_token,
-      expires_at: expiresAt,
-      updated_at: new Date().toISOString(),
-    }).eq("id", "default");
-
-    return {
-      access_token: newTokens.access_token,
-      realm_id: data.realm_id,
-    };
+    const t = await res.json();
+    const { error: saveErr } = await sb.from("qb_tokens").update({ access_token: t.access_token, refresh_token: t.refresh_token, expires_at: new Date(Date.now() + t.expires_in * 1000).toISOString(), updated_at: new Date().toISOString() }).eq("id", "default");
+    if (saveErr) console.error("QB token refreshed but NOT saved:", saveErr.message);
+    return { access_token: t.access_token, realm_id: data.realm_id };
   }
+  return null;
+}
 
-  return {
-    access_token: data.access_token,
-    realm_id: data.realm_id,
-  };
+export async function getQBTokens() {
+  return sharedQbTokens(supabase, 5 * 60 * 1000);
 }
 
 export async function qbApi(
