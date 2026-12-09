@@ -84,16 +84,23 @@ If it earns a spot at the front desk, just reply here and I'll get you set up.
 ${SIGN}`;
 }
 
-/** In-thread note the moment the samples are packed and handed to USPS. */
-export function sampleShipped(tracking: string | null, eta: string): string {
-  const track = tracking
-    ? `Your Active 10 samples went out today by USPS. Tracking number: ${tracking}\nhttps://tools.usps.com/go/TrackConfirmAction?tLabels=${encodeURIComponent(tracking)}\n\nThey should reach you around ${eta}.`
-    : `Your Active 10 samples went out today by USPS and should reach you around ${eta}.`;
-  return `${track}
+/** In-thread note the moment the samples are packed and handed to USPS. Business-formal on
+ *  purpose (Darrin 12/9/26: the first version read "too casual and AI"). */
+export function sampleShipped(tracking: string | null, eta: string, shippedOn = "today"): string {
+  const lines = tracking
+    ? `Tracking number: ${tracking}
+Track your package: https://tools.usps.com/go/TrackConfirmAction?tLabels=${encodeURIComponent(tracking)}
+Estimated delivery: ${eta}`
+    : `Estimated delivery: ${eta}`;
+  return `Hello,
 
-When they land, try one on yourself first, then on a few patients who come in sore.
+Thank you for requesting samples of Active 10. Your package shipped ${shippedOn} via USPS.
 
-I'll check in a couple of weeks after they arrive to hear what you think.
+${lines}
+
+We recommend trying the product yourself first, and then with a few patients who present with muscle or joint soreness. I will follow up about two weeks after delivery to hear your feedback and answer any questions.
+
+Best regards,
 
 ${SIGN}`;
 }
