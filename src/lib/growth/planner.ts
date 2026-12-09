@@ -30,6 +30,9 @@ const cleanBusiness = (b?: string | null) => {
   const s = (b || "").replace(/\s+/g, " ").trim();
   return !s || s.length > 45 || /\.(com|net|org|biz|us)\b|[|–—]|\s-\s|near you|walk-in|\bbest\b|\btop \d/i.test(s) ? null : s;
 };
+/** Website SEO titles scraped as the business name ("Family Chiropractor in Naples, FL", "Chiropractor DeForest WI"). */
+const SEO_TITLE = (s: string) =>
+  /in [A-Z][A-Za-z .'-]+,? ?[A-Z]{2}$/.test(s) || /^((sports|family|trusted|pediatric|best) )?chiropractors?( clinic)?( (in|near))?( [A-Z][A-Za-z.'-]+)*(,? [A-Z]{2})?$/i.test(s);
 /** Franchise head offices — a cold letter to corporate reaches no one who stocks a front desk. */
 const FRANCHISE = /@(thejoint\.com|100percentchiropractic\.com|atipt\.com|hsschiropractic\.com|chirofusion\.com)$/i;
 
@@ -225,11 +228,11 @@ export async function planDay(opts: { date?: string; dryRun?: boolean } = {}): P
   const workFirst = (a: any, b: any) =>
     (FREE_MAIL.has(domainOf(lower(a.email))) ? 1 : 0) - (FREE_MAIL.has(domainOf(lower(b.email))) ? 1 : 0) || String(a.created_at).localeCompare(String(b.created_at));
   for (const p of prospects.filter((p) => p.type === "chiropractor" && p.status === "prospected" && p.email).sort(workFirst)) {
-    const e = lower(p.email), business = cleanBusiness(p.business);
+    const e = lower(p.email), raw = cleanBusiness(p.business), seo = !!raw && SEO_TITLE(raw), business = seo ? "your practice" : raw;
     const key = `chiro:${e}:1`;
     if (!business || isCustomer(e) || FRANCHISE.test(e) || usedKeys.has(key)) continue;
     lanes.chiro.push({ email: e, quiet: 60, build: async () => {
-      const g = p.name && /^Dr\.?\s+[A-Za-z' -]{2,25}$/.test(p.name) ? `${String(p.name).replace(/^Dr\.?\s+/, "Dr. ")},` : `Hi ${business} team,`;
+      const g = p.name && /^Dr\.?\s+[A-Za-z' -]{2,25}$/.test(p.name) ? `${String(p.name).replace(/^Dr\.?\s+/, "Dr. ")},` : seo ? "Hello," : `Hi ${business} team,`;
       const vars: Vars = { greeting: g, business };
       const v = pickVariant("chiro");
       const m = (v && renderVariant(v, vars)) || finalize("chiro", T.chiroFirst(g, business), vars);
