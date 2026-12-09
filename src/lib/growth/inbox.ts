@@ -146,7 +146,14 @@ export async function scanInbox(sb: SupabaseClient, token: string, s: Settings) 
             });
             if (!insErr && hasZip) {
               const who = p?.business || p?.name || from;
-              const slip = `Please ship ${tubes} free sample tube${tubes === 1 ? "" : "s"} to ${who}.\n\nTheir reply (address is in it):\n${words.slice(0, 600)}\n\nEmail: ${from}\n\nWhen it's packed, open this link, paste the USPS tracking number and press the button. The customer gets their tracking email automatically:\nhttps://wholesale.getactive10.com/ship/${shipToken}\n\nNo tracking number? Open the link and press the button anyway.`;
+              // No link or extra step for June (Darrin 12/9/26): she ships as usual and the tracking is
+              // picked up from the Stamps.com history, which then emails the customer.
+              const slip = `Please ship ${tubes} free sample tube${tubes === 1 ? "" : "s"} to ${who}.
+
+Their reply (address is in it):
+${words.slice(0, 600)}
+
+Email: ${from}`;
               try {
                 await sendMail(token, { to: "activeformulationorders@gmail.com", subject: `SAMPLE: ship ${tubes} tube${tubes === 1 ? "" : "s"} to ${who}`, text: slip, html: toHtml(slip) });
                 await event(sb, from, "sample_pack_slip", id, { tubes });
@@ -187,11 +194,14 @@ export async function scanInbox(sb: SupabaseClient, token: string, s: Settings) 
     const { data: waiting } = await sb.from("sample_requests").select("id, business, name, email, tubes, ship_token, request_text, created_at").eq("status", "requested").not("ship_token", "is", null);
     for (const w of waiting || []) {
       const ageDays = (Date.now() - Date.parse(w.created_at)) / 86400000;
-      if (ageDays < 2 || ageDays > 14 || !w.email) continue;
+      if (ageDays < 3 || ageDays > 14 || !w.email) continue;
       const { data: last } = await sb.from("growth_events").select("at").eq("email", String(w.email).toLowerCase()).eq("kind", "sample_ship_nudge").order("at", { ascending: false }).limit(1);
-      if (last?.length && Date.now() - Date.parse(last[0].at) < 2 * 86400000) continue;
+      if (last?.length && Date.now() - Date.parse(last[0].at) < 4 * 86400000) continue;
       const who = w.business || w.name || w.email;
-      const note = `${who} asked for free samples ${Math.floor(ageDays)} days ago and it has not been marked shipped.
+      const note = `${who} asked for free samples ${Math.floor(ageDays)} days ago and no shipping label shows for them yet.
+
+Their reply:
+${w.request_text || "(see the original email)"}`;
 
 Their reply:
 ${w.request_text || "(see the original email)"}
