@@ -15,7 +15,7 @@ export type PlanRow = {
   prospect_id: string | null; qb_customer_id: string | null; meta: any; variant_id?: string | null; approval?: string;
 };
 type Cand = Omit<PlanRow, "plan_date" | "send_at" | "body_text" | "body_html"> & { text: string };
-type Pre = { email: string; quiet: number; used?: boolean; build: () => Promise<Cand | null> };
+type Pre = { email: string; quiet: number; used?: boolean; repliedOkBefore?: number; build: () => Promise<Cand | null> };
 
 export type PlanResult = {
   date: string; skipped?: string; rows: PlanRow[]; counts: Record<string, number>; pools: Record<string, number>; notes: string[];
@@ -93,7 +93,9 @@ export async function planDay(opts: { date?: string; dryRun?: boolean } = {}): P
   if (coldCap === 0) caps.club = caps.chiro = 0;
   if (!dry) { try { notes.push(...(await retireLosers(sb))); } catch (e: any) { notes.push("retire: " + e.message); } }
   const pickVariant = makePicker(await variantStats(sb));
-  const autoLanes = new Set<string>(s.auto_lanes || ["chiro", "club", "cold_bump"]);
+  // The sample follow-up always sends on its own (Darrin 12/9/26: "all of this needs to be
+  // automated and not forgotten"). Left to the swipe deck it sat pending and was skipped.
+  const autoLanes = new Set<string>([...(s.auto_lanes || ["chiro", "club", "cold_bump"]), "sample_followup"]);
   const { data: tpls } = await sb.from("growth_templates").select("lane, subject, body");
   const overrides: Record<string, { subject: string; body: string }> = {};
   for (const t of tpls || []) overrides[t.lane] = t;
@@ -115,8 +117,16 @@ export async function planDay(opts: { date?: string; dryRun?: boolean } = {}): P
   // Anyone already waiting in a deck (today's or tomorrow's) is not planned twice.
   const taken = new Set<string>(queue.filter((q) => q.status === "planned" || q.status === "sending").map((q) => lower(q.email)));
   const quietDays = (e: string) => (lastContact.has(e) ? (ref - lastContact.get(e)!) / DAY_MS : Infinity);
-  const blocked = (e: string, quiet: number) =>
-    !e || isInternal(e) || suppressed.has(e) || spoke.has(e) || taken.has(e) || quietDays(e) < quiet;
+  // "spoke" keeps the engine from mailing someone who is mid-conversation with Darrin. The sample
+  // follow-up is the one lane where a reply is the reason they are on the list (they wrote in to
+  // ASK for samples), so it only steps aside for a reply that came after the samples shipped.
+  // Until 12/9/26 this rule silently blocked every sample follow-up.
+  const hardStop = new Set(events.filter((e) => ["unsubscribe", "bounce"].includes(e.kind)).map((e) => lower(e.email)));
+  const lastReply = new Map<string, number>();
+  for (const e of events) if (e.kind === "reply") { const k = lower(e.email), t = Date.parse(e.at); if (!(lastReply.get(k)! >= t)) lastReply.set(k, t); }
+  const blocked = (e: string, quiet: number, repliedOkBefore?: number) =>
+    !e || isInternal(e) || suppressed.has(e) || taken.has(e) || quietDays(e) < quiet ||
+    (repliedOkBefore === undefined ? spoke.has(e) : hardStop.has(e) || (lastReply.get(e) || 0) > repliedOkBefore);
 
   mark("db loaded");
   let contacts: Contact[] = [];
@@ -145,11 +155,11 @@ export async function planDay(opts: { date?: string; dryRun?: boolean } = {}): P
     if (!shippedAt) continue;
     const when = r.delivered_at || r.est_delivery || new Date(Date.parse(shippedAt) + 5 * 86400000).toISOString();
     const a = age(when);
-    if (a < 14 || a > 60) continue;
+    if (a < 14 || a > 100) continue; // 100: lets the autumn 2026 backlog get its one follow-up
     const key = `sample:${e}`;
     const c = byEmail.get(e);
     if (usedKeys.has(key) || (c?.lastDate && c.lastDate >= String(when).slice(0, 10))) continue;
-    lanes.sample_followup.push({ email: e, quiet: 5, build: async () => {
+    lanes.sample_followup.push({ email: e, quiet: 5, repliedOkBefore: Date.parse(shippedAt) + DAY_MS, build: async () => {
       const g = greetingFor(r.name, null, null, r.business);
       const vars: Vars = { greeting: g, business: r.business };
       const m = finalize("sample_followup", T.sampleFollowup(g), vars);
@@ -266,7 +276,7 @@ export async function planDay(opts: { date?: string; dryRun?: boolean } = {}): P
   const take = async (lane: Lane, limit: number) => {
     for (const pre of lanes[lane]) {
       if (used(isCold(lane)) >= (isCold(lane) ? coldCap : cap) || (counts[lane] || 0) >= limit) return;
-      if (pre.used || blocked(pre.email, pre.quiet)) continue;
+      if (pre.used || blocked(pre.email, pre.quiet, pre.repliedOkBefore)) continue;
       pre.used = true;
       let c: Cand | null = null;
       try { c = await pre.build(); } catch (e: any) { notes.push(`${lane} ${pre.email}: ${String(e.message).slice(0, 120)}`); }
@@ -283,7 +293,7 @@ export async function planDay(opts: { date?: string; dryRun?: boolean } = {}): P
   mark("filled");
 
   const pools: Record<string, number> = {};
-  for (const l of LANE_ORDER) pools[l] = lanes[l].filter((p) => !p.used && !blocked(p.email, p.quiet)).length;
+  for (const l of LANE_ORDER) pools[l] = lanes[l].filter((p) => !p.used && !blocked(p.email, p.quiet, p.repliedOkBefore)).length;
 
   // ── schedule: interleave lanes, spread across the send window ──
   const buckets = LANE_ORDER.map((l) => chosen.filter((c) => c.lane === l));

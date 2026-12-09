@@ -177,6 +177,28 @@ export async function scanInbox(sb: SupabaseClient, token: string, s: Settings) 
     }
   }
 
+  // Nothing gets forgotten: a sample that was requested but not marked shipped after 2 days
+  // earns a nudge to the orders inbox, at most once every 2 days, for up to 2 weeks.
+  try {
+    const { data: waiting } = await sb.from("sample_requests").select("id, business, name, email, tubes, ship_token, request_text, created_at").eq("status", "requested").not("ship_token", "is", null);
+    for (const w of waiting || []) {
+      const ageDays = (Date.now() - Date.parse(w.created_at)) / 86400000;
+      if (ageDays < 2 || ageDays > 14 || !w.email) continue;
+      const { data: last } = await sb.from("growth_events").select("at").eq("email", String(w.email).toLowerCase()).eq("kind", "sample_ship_nudge").order("at", { ascending: false }).limit(1);
+      if (last?.length && Date.now() - Date.parse(last[0].at) < 2 * 86400000) continue;
+      const who = w.business || w.name || w.email;
+      const note = `${who} asked for free samples ${Math.floor(ageDays)} days ago and it has not been marked shipped.
+
+Their reply:
+${w.request_text || "(see the original email)"}
+
+If it already went out, open the link and press the button (add the tracking number if you have it) so they get their email:
+https://wholesale.getactive10.com/ship/${w.ship_token}`;
+      await sendMail(token, { to: "activeformulationorders@gmail.com", subject: `Still to ship: ${w.tubes ?? 3} sample tubes for ${who}`, text: note, html: toHtml(note) });
+      await event(sb, String(w.email).toLowerCase(), "sample_ship_nudge", null as any, { days: Math.floor(ageDays) });
+    }
+  } catch { /* a failed nudge must never stop the inbox scan */ }
+
   await sb.from("growth_settings").update({ last_inbox_scan: startedAt, updated_at: startedAt }).eq("id", "default");
   return res;
 }
