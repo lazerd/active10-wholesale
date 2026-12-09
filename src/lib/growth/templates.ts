@@ -108,7 +108,17 @@ ${SIGN}`;
 /** After a sample went out and nothing came back. */
 export function sampleFollowup(greeting: string): Mail {
   return {
-    subject: "did the samples make it?",
-    text: `${greeting}\n\nChecking that the Active 10 samples made it to you. I'm curious what you and your patients thought, good or bad.\n\nIf it earned a spot, the easiest way to start is our starter kit: 3 tubes, 3 roll-ons and 10 single-use sample packets for $99 shipped. That's about $240 of retail on your front desk. Reply "send the kit" and I'll invoice you and get it out this week, or set up an account at wholesale.getactive10.com and it's waiting on your home page.\n\nThanks for giving it a try.\n\n${SIGN}`,
+    subject: "Following up on your Active 10 samples",
+    text: `${greeting}
+
+I am following up on the Active 10 samples we sent to your office. I hope they arrived safely, and I would value your feedback and that of your patients.
+
+If you would like to carry Active 10, our starter kit is the simplest way to begin: 3 tubes, 3 roll-ons and 10 single-use sample packets for $99, shipping included. That is about $240 at retail. You may reply to this email and I will send an invoice, or open an account at wholesale.getactive10.com, where the kit will be waiting on your home page.
+
+Thank you for trying Active 10.
+
+Best regards,
+
+${SIGN}`,
   };
 }
