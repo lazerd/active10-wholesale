@@ -113,7 +113,14 @@ export function sampleFollowup(greeting: string): Mail {
 
 I am following up on the Active 10 samples we sent to your office. I hope they arrived safely, and I would value your feedback and that of your patients.
 
-If you would like to carry Active 10, our starter kit is the simplest way to begin: 3 tubes, 3 roll-ons and 10 single-use sample packets for $99, shipping included. That is about $240 at retail. You may reply to this email and I will send an invoice, or open an account at wholesale.getactive10.com, where the kit will be waiting on your home page.
+If you would like to carry Active 10, we offer it in two formulas:
+
+Active 10 PLUS (our CBD formula): the starter kit includes 3 PLUS tubes, 3 PLUS roll-ons and 10 single-use sample packets for $99, shipping included. That is about $240 at retail.
+
+Active 10 Original (our regular formula, no CBD): tubes, roll-ons and the 8 oz treatment-room pump are available at wholesale pricing, which is half of retail.
+
+You may reply to this email with the formula you prefer and I will send an invoice, or order either formula through our wholesale portal:
+https://wholesale.getactive10.com
 
 Thank you for trying Active 10.
 
