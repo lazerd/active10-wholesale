@@ -136,10 +136,16 @@ export async function planDay(opts: { date?: string; dryRun?: boolean } = {}): P
 
   // ── sample follow-up: a sample went out 8–60 days ago, no order since ──
   for (const r of samples) {
-    const e = lower(r.email), when = r.shipped_at || r.created_at;
-    if (!e || !when || r.ordered_at) continue;
+    // Count from the day the samples ARRIVED: the delivery date when we know it, else the
+    // estimate set when the tracking email went out, else 5 days after it shipped. A request
+    // that has not shipped yet never gets a follow-up (Darrin 12/9/26: two weeks after receipt).
+    const e = lower(r.email);
+    if (!e || r.ordered_at || r.status !== "shipped") continue;
+    const shippedAt = r.shipped_at || r.created_at;
+    if (!shippedAt) continue;
+    const when = r.delivered_at || r.est_delivery || new Date(Date.parse(shippedAt) + 5 * 86400000).toISOString();
     const a = age(when);
-    if (a < 8 || a > 60) continue; // 8: ground shipping lands in ~5 days; ask while it is still on the desk
+    if (a < 14 || a > 60) continue;
     const key = `sample:${e}`;
     const c = byEmail.get(e);
     if (usedKeys.has(key) || (c?.lastDate && c.lastDate >= String(when).slice(0, 10))) continue;

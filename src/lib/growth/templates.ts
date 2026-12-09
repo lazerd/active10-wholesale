@@ -84,6 +84,20 @@ If it earns a spot at the front desk, just reply here and I'll get you set up.
 ${SIGN}`;
 }
 
+/** In-thread note the moment the samples are packed and handed to USPS. */
+export function sampleShipped(tracking: string | null, eta: string): string {
+  const track = tracking
+    ? `Your Active 10 samples went out today by USPS. Tracking number: ${tracking}\nhttps://tools.usps.com/go/TrackConfirmAction?tLabels=${encodeURIComponent(tracking)}\n\nThey should reach you around ${eta}.`
+    : `Your Active 10 samples went out today by USPS and should reach you around ${eta}.`;
+  return `${track}
+
+When they land, try one on yourself first, then on a few patients who come in sore.
+
+I'll check in a couple of weeks after they arrive to hear what you think.
+
+${SIGN}`;
+}
+
 /** After a sample went out and nothing came back. */
 export function sampleFollowup(greeting: string): Mail {
   return {

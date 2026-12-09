@@ -126,6 +126,31 @@ export async function scanInbox(sb: SupabaseClient, token: string, s: Settings) 
           await sendMail(token, { to: from, subject: /^re:/i.test(subj) ? subj : `Re: ${subj}`, text, html: toHtml(text), threadId: m.threadId, inReplyTo: m.h["message-id"] || null });
           await event(sb, from, "sample_confirm", id, { subject: subj });
           res.sampleConfirms++;
+          // Open a sample request right away so packing, tracking and the follow-up all hang off
+          // one row (Darrin 12/9/26). When the reply carries a ZIP, send the pack slip to the
+          // orders inbox ourselves; without an address Darrin still handles it by hand.
+          const { data: have } = await sb.from("sample_requests").select("id").ilike("email", from).limit(1);
+          if (!have?.length) {
+            const { data: p } = await sb.from("outreach_prospects").select("id, name, business, type").ilike("email", from).limit(1).maybeSingle();
+            const shipToken = crypto.randomUUID().replace(/-/g, "");
+            const tubes = /3 free tubes/i.test(subj) ? 3 : 1;
+            const hasZip = /\b\d{5}(-\d{4})?\b/.test(words);
+            const { error: insErr } = await sb.from("sample_requests").insert({
+              name: p?.name || p?.business || from, business: p?.business || null, email: from, type: p?.type || "chiropractor",
+              status: "requested", tubes, packets: tubes === 3 ? 0 : 6, notes: "auto-logged from their reply", prospect_id: p?.id || null,
+              ship_token: shipToken, thread_id: m.threadId, thread_subject: subj, thread_msgid: m.h["message-id"] || null, request_text: words.slice(0, 600),
+            });
+            if (!insErr && hasZip) {
+              const who = p?.business || p?.name || from;
+              const slip = `Please ship ${tubes} free sample tube${tubes === 1 ? "" : "s"} to ${who}.\n\nTheir reply (address is in it):\n${words.slice(0, 600)}\n\nEmail: ${from}\n\nWhen it's packed, open this link, paste the USPS tracking number and press the button. The customer gets their tracking email automatically:\nhttps://wholesale.getactive10.com/ship/${shipToken}\n\nNo tracking number? Open the link and press the button anyway.`;
+              try {
+                await sendMail(token, { to: "activeformulationorders@gmail.com", subject: `SAMPLE: ship ${tubes} tube${tubes === 1 ? "" : "s"} to ${who}`, text: slip, html: toHtml(slip) });
+                await event(sb, from, "sample_pack_slip", id, { tubes });
+              } catch (e: any) {
+                await event(sb, from, "sample_pack_slip_failed", id, { error: String(e?.message || e).slice(0, 200) });
+              }
+            }
+          }
         } catch (e: any) {
           await event(sb, from, "sample_confirm_failed", id, { error: String(e?.message || e).slice(0, 200) });
         }
