@@ -202,12 +202,6 @@ Email: ${from}`;
 
 Their reply:
 ${w.request_text || "(see the original email)"}`;
-
-Their reply:
-${w.request_text || "(see the original email)"}
-
-If it already went out, open the link and press the button (add the tracking number if you have it) so they get their email:
-https://wholesale.getactive10.com/ship/${w.ship_token}`;
       await sendMail(token, { to: "activeformulationorders@gmail.com", subject: `Still to ship: ${w.tubes ?? 3} sample tubes for ${who}`, text: note, html: toHtml(note) });
       await event(sb, String(w.email).toLowerCase(), "sample_ship_nudge", null as any, { days: Math.floor(ageDays) });
     }
