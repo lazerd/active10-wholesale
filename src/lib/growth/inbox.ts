@@ -23,6 +23,10 @@ const BOUNCE_SUBJ = /delivery status notification|undeliverable|undelivered mail
 const SAMPLE_THREAD = /samples? for|free sample|free tubes?|fellow dca|pro shop|did the samples/i;
 // A reply to one of our sample offers that says yes: a street address (ZIP) or a plain "send them".
 const SAMPLE_OFFER = /samples? for|free sample|free tubes?|pro shop/i;
+// "Could you please send over your price list?" is a question, not a yes. On 11/30/26 that reply
+// (TLC Chiropractic) got the "samples are on the road" note with no address on file. A reply that
+// asks for prices or information only is left for Darrin, unless it also carries a ZIP code.
+const SAMPLE_INFO_ONLY = /^(?![\s\S]*\d{5}(-\d{4})?)[\s\S]*(price ?list|pricing|prices|catalog|brochure|more info|information|details|how much|cost)/i;
 const SAMPLE_YES = /\b\d{5}(-\d{4})?\b|\b(yes|sure|please send|send (me |us |them |some|samples)|would (love|like)|mail (it|them))\b/i;
 
 /** Only the words they typed — drop the quoted original (which contains our own "no thanks" footer). */
@@ -115,7 +119,7 @@ export async function scanInbox(sb: SupabaseClient, token: string, s: Settings) 
       await event(sb, from, "unsubscribe", id, { snippet: words.slice(0, 240) });
       res.unsubscribes++;
       await trashMsg(token, id);
-    } else if (SAMPLE_OFFER.test(subj) && !/did the samples/i.test(subj) && SAMPLE_YES.test(words)) {
+    } else if (SAMPLE_OFFER.test(subj) && !/did the samples/i.test(subj) && SAMPLE_YES.test(words) && !SAMPLE_INFO_ONLY.test(words)) {
       // They asked for samples. Confirm right away in the same thread (Darrin 10/22/26: "an email
       // that goes back to the chiropractors that request the free sample confirming we'll get one on
       // the road"). Once per person; Darrin still forwards the thread to orders to get it packed.
