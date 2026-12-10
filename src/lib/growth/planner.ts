@@ -34,7 +34,16 @@ const cleanBusiness = (b?: string | null) => {
 const SEO_TITLE = (s: string) =>
   /\bin [A-Z][A-Za-z .'-]+,? ?[A-Z]{2}$/.test(s) ||
   /^[A-Z][A-Za-z .'-]+, ?[A-Z]{2} (chiropractors?|chiropractic)( clinic| office| center)?$/i.test(s) || // "Reno, NV Chiropractor" (12/10)
-  /^((sports|family|trusted|pediatric|best) )?chiropractors?( clinic)?( (in|near))?( [A-Z][A-Za-z.'-]+)*(,? [A-Z]{2})?$/i.test(s);
+  /^((sports|family|trusted|pediatric|best) )?chiropractors?( clinic)?( (in|near))?( [A-Z][A-Za-z.'-]+)*(,? [A-Z]{2})?$/i.test(s) ||
+  // 12/10b: "Provo Chiropractor", "Fort Collins Chiropractor" (city, no state; possessives like "Houston's Sports Chiropractor" stay)
+  /^[A-Z][a-z]+( [A-Z][a-z]+)? [Cc]hiropractors?$/.test(s) ||
+  // "Upper Cervical Chiropractor Scottsdale AZ"
+  /\b[Cc]hiropractors? [A-Z][A-Za-z .'-]+,? [A-Z]{2}$/.test(s) ||
+  // "Mobile Chiropractor In Utah", "Sports Massage in Temecula": service + in/near + place
+  /\b(chiropractors?|massage|adjustments?)( care)? (in|near) [A-Z][A-Za-z.'-]+( [A-Z][A-Za-z.'-]+)?$/i.test(s);
+/** "RAINCROSS CHIROPRACTIC & WELLNESS" -> "Raincross Chiropractic & Wellness" (short all-caps like "ABC" stay). */
+const deCaps = (s: string | null) =>
+  s && s.length > 6 && s === s.toUpperCase() && /[A-Z]{4}/.test(s) ? s.toLowerCase().replace(/(^|[\s(/-])([a-z])/g, (_m, a, b) => a + b.toUpperCase()) : s;
 /** Franchise head offices — a cold letter to corporate reaches no one who stocks a front desk. */
 const FRANCHISE = /@(thejoint\.com|100percentchiropractic\.com|atipt\.com|hsschiropractic\.com|chirofusion\.com)$/i;
 
@@ -162,7 +171,11 @@ export async function planDay(opts: { date?: string; dryRun?: boolean } = {}): P
     const c = byEmail.get(e);
     if (usedKeys.has(key) || (c?.lastDate && c.lastDate >= String(when).slice(0, 10))) continue;
     lanes.sample_followup.push({ email: e, quiet: 5, repliedOkBefore: Date.parse(shippedAt) + DAY_MS, build: async () => {
-      const g = greetingFor(r.name, null, null, r.business);
+      // 12/10b: a sample request with no person ("Function First" as both name and business) read as
+      // a first name ("Hi Function,"), and SEO titles got "Hi Chiropractic in Virginia Beach, VA team,".
+      const person = r.name && lower(r.name) !== lower(r.business) ? r.name : null;
+      const biz = deCaps(cleanBusiness(r.business));
+      const g = person ? greetingFor(person, null, null, r.business) : biz && !SEO_TITLE(biz) ? greetingFor(null, null, null, biz) : "Hello,";
       const vars: Vars = { greeting: g, business: r.business };
       const m = finalize("sample_followup", T.sampleFollowup(g), vars);
       return { ...base, lane: "sample_followup", step: 1, email: e, name: r.name, business: r.business, subject: m.subject, text: m.text, dedupe_key: key, prospect_id: r.prospect_id || null, meta: { greeting: g, sampleAt: when, vars } };
@@ -217,9 +230,19 @@ export async function planDay(opts: { date?: string; dryRun?: boolean } = {}): P
         if (!t) return null;
         const orig = await latestSentTo(t, e, 45);
         if (!orig || (await threadHasMessageFrom(t, orig.threadId, e))) return null;
-        g = (orig.snippet.match(/^(.{2,60}?,)s/) || [])[1];
+        const sm = orig.snippet.match(/^(.{2,60}?,)\s(.{0,40})/);
+        // "Hi Reno, NV Chiropractor team," would cut to "Hi Reno,": skip any greeting whose next word is a state code or "team".
+        g = sm && !/^([A-Z]{2}\b|[^,]*\bteam,)/.test(sm[2]) ? sm[1] : undefined;
       }
-      g ||= p.name ? `Hi ${String(p.name).split(" ")[0]},` : "Hello,";
+      // 12/10b: the snippet regex had a bare "s" for \s, so every Gmail-sent bump fell through to here,
+      // and a "Dr. Smith" name became "Hi Dr.,". Keep the surname; anything unclear gets "Hello,".
+      if (!g && p.name) {
+        const nm = String(p.name).trim();
+        const dr = nm.match(/^Dr\.?\s+(?:[A-Za-z'-]+\s+)?([A-Za-z'-]{2,25})$/);
+        const first = nm.split(/\s+/)[0];
+        g = dr ? `Dr. ${dr[1]},` : /^Dr\.?$/i.test(first) || !/^[A-Za-z'-]{2,}$/.test(first) ? undefined : `Hi ${first},`;
+      }
+      g ||= "Hello,";
       const m = T.secondOffer(kind, g);
       return { ...base, lane: "cold_bump", step: 2, email: e, name: cleanBusiness(p.business) || shortGreeting(g), business: p.business, subject: m.subject, text: m.text, dedupe_key: key, prospect_id: p.id, meta: { newThread: true, greeting: g, ...(firstViaResend ? { via: "resend" } : {}) } };
     } });
@@ -246,7 +269,7 @@ export async function planDay(opts: { date?: string; dryRun?: boolean } = {}): P
   const workFirst = (a: any, b: any) =>
     (FREE_MAIL.has(domainOf(lower(a.email))) ? 1 : 0) - (FREE_MAIL.has(domainOf(lower(b.email))) ? 1 : 0) || String(a.created_at).localeCompare(String(b.created_at));
   for (const p of prospects.filter((p) => p.type === "chiropractor" && p.status === "prospected" && p.email).sort(workFirst)) {
-    const e = lower(p.email), raw = cleanBusiness(p.business), seo = !!raw && SEO_TITLE(raw), business = seo ? "your practice" : raw;
+    const e = lower(p.email), raw = deCaps(cleanBusiness(p.business)), seo = !!raw && SEO_TITLE(raw), business = seo ? "your practice" : raw;
     const key = `chiro:${e}:1`;
     if (!business || isCustomer(e) || FRANCHISE.test(e) || usedKeys.has(key)) continue;
     lanes.chiro.push({ email: e, quiet: 60, build: async () => {
