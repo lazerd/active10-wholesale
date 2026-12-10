@@ -20,6 +20,9 @@ const PROMO_CODES: Record<string, { discount: number; freeShipping: boolean; exp
   // Holiday sale, started early with the move off the old Orderspace portal
   // (Darrin, 11/3/26): 20% off through Dec 31, midnight Pacific. Reusable.
   HOLIDAY20: { discount: 0.2, freeShipping: false, expires: "2027-01-01T08:00:00Z", oncePerCustomer: false },
+  // Holiday 25% for 2022-23 sample offices that never ordered + 2025 accounts
+  // that lapsed in 2026 (Darrin, 12/9/26). One order each, through Dec 31 PT.
+  HOLIDAY25: { discount: 0.25, freeShipping: false, expires: "2027-01-01T08:00:00Z", oncePerCustomer: true },
 };
 
 // A customer has used a code if any prior order carries the marker. We write
