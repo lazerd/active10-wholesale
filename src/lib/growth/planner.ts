@@ -32,7 +32,9 @@ const cleanBusiness = (b?: string | null) => {
 };
 /** Website SEO titles scraped as the business name ("Family Chiropractor in Naples, FL", "Chiropractor DeForest WI"). */
 const SEO_TITLE = (s: string) =>
-  /in [A-Z][A-Za-z .'-]+,? ?[A-Z]{2}$/.test(s) || /^((sports|family|trusted|pediatric|best) )?chiropractors?( clinic)?( (in|near))?( [A-Z][A-Za-z.'-]+)*(,? [A-Z]{2})?$/i.test(s);
+  /\bin [A-Z][A-Za-z .'-]+,? ?[A-Z]{2}$/.test(s) ||
+  /^[A-Z][A-Za-z .'-]+, ?[A-Z]{2} (chiropractors?|chiropractic)( clinic| office| center)?$/i.test(s) || // "Reno, NV Chiropractor" (12/10)
+  /^((sports|family|trusted|pediatric|best) )?chiropractors?( clinic)?( (in|near))?( [A-Z][A-Za-z.'-]+)*(,? [A-Z]{2})?$/i.test(s);
 /** Franchise head offices — a cold letter to corporate reaches no one who stocks a front desk. */
 const FRANCHISE = /@(thejoint\.com|100percentchiropractic\.com|atipt\.com|hsschiropractic\.com|chirofusion\.com)$/i;
 
