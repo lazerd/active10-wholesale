@@ -68,7 +68,7 @@ function pickEmail(html: string, host: string): string | null {
 }
 
 // Placeholders, URL-encoded junk ("%20name@...") and obfuscation decoys.
-const JUNK_EMAIL = /%|^[._+-]|^(john|jane)(\.?doe)?@|@doe\.com$|^(name|user|your|you|someone|firstname|first\.last|email)@|^(?=[a-z0-9]{12,}@)(?:[a-z]*\d+(?!\d)){3}/;
+const JUNK_EMAIL = /%|^[._+-]|(placeholder|template|example|sample|dummy|lorem)[^@]*@|^(john|jane)(\.?doe)?@|@doe\.com$|^(name|user|your|you|someone|firstname|first\.last|email)@|^(?=[a-z0-9]{12,}@)(?:[a-z]*\d+(?!\d)){3}/;
 
 const mxCache = new Map<string, boolean>();
 async function hasMx(email: string): Promise<boolean> {
