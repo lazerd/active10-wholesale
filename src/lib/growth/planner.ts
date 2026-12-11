@@ -43,6 +43,10 @@ const SEO_TITLE = (s: string) =>
   /\b(chiropractors?|massage|adjustments?)( care)? (in|near) [A-Z][A-Za-z.'-]+( [A-Z][A-Za-z.'-]+)?$/i.test(s);
 /** Names that read as cannabis in a subject line ("3 free tubes for THC?"), unsafe under the 12/11/2026 hemp rule. Use the generic fallback. */
 const RISKY_NAME = /\b(thc|cbd|hemp|cannabis|marijuana|weed|kratom|420)\b/i;
+/** 12/10c: names made only of generic words ("Chiropractic Care", "Family Chiropractic", "The Wellness Center") make a weak, spammy subject. Use the generic fallback. */
+const GENERIC_WORDS = new Set(["the", "and", "&", "of", "a", "chiropractic", "chiropractics", "chiropractor", "chiropractors", "chiro", "care", "clinic", "clinics", "center", "centre", "centers", "office", "wellness", "health", "family", "sports", "sport", "spine", "spinal", "back", "neck", "pain", "relief", "injury", "rehab", "rehabilitation", "physical", "therapy", "massage", "medical", "medicine", "integrative", "holistic", "natural", "group", "associates", "practice", "studio", "institute"]);
+// also all-lowercase one-word handles scraped from an email or social profile ("drrofagha")
+const GENERIC_NAME = (s: string) => { if (/^[a-z0-9_.]{4,}$/.test(s)) return true; const w = s.toLowerCase().replace(/[.,]/g, " ").split(/\s+/).filter(Boolean); return w.length > 0 && w.every((x) => GENERIC_WORDS.has(x)); };
 /** "RAINCROSS CHIROPRACTIC & WELLNESS" -> "Raincross Chiropractic & Wellness" (short all-caps like "ABC" stay). */
 const deCaps = (s: string | null) =>
   s && s.length > 6 && s === s.toUpperCase() && /[A-Z]{4}/.test(s) ? s.toLowerCase().replace(/(^|[\s(/-])([a-z])/g, (_m, a, b) => a + b.toUpperCase()) : s;
@@ -177,7 +181,7 @@ export async function planDay(opts: { date?: string; dryRun?: boolean } = {}): P
       // a first name ("Hi Function,"), and SEO titles got "Hi Chiropractic in Virginia Beach, VA team,".
       const person = r.name && lower(r.name) !== lower(r.business) ? r.name : null;
       const biz = deCaps(cleanBusiness(r.business));
-      const g = person ? greetingFor(person, null, null, r.business) : biz && !SEO_TITLE(biz) && !RISKY_NAME.test(biz) ? greetingFor(null, null, null, biz) : "Hello,";
+      const g = person ? greetingFor(person, null, null, r.business) : biz && !SEO_TITLE(biz) && !RISKY_NAME.test(biz) && !GENERIC_NAME(biz) ? greetingFor(null, null, null, biz) : "Hello,";
       const vars: Vars = { greeting: g, business: r.business };
       const m = finalize("sample_followup", T.sampleFollowup(g), vars);
       return { ...base, lane: "sample_followup", step: 1, email: e, name: r.name, business: r.business, subject: m.subject, text: m.text, dedupe_key: key, prospect_id: r.prospect_id || null, meta: { greeting: g, sampleAt: when, vars } };
@@ -271,7 +275,7 @@ export async function planDay(opts: { date?: string; dryRun?: boolean } = {}): P
   const workFirst = (a: any, b: any) =>
     (FREE_MAIL.has(domainOf(lower(a.email))) ? 1 : 0) - (FREE_MAIL.has(domainOf(lower(b.email))) ? 1 : 0) || String(a.created_at).localeCompare(String(b.created_at));
   for (const p of prospects.filter((p) => p.type === "chiropractor" && p.status === "prospected" && p.email).sort(workFirst)) {
-    const e = lower(p.email), raw = deCaps(cleanBusiness(p.business)), seo = !!raw && (SEO_TITLE(raw) || RISKY_NAME.test(raw)), business = seo ? "your practice" : raw;
+    const e = lower(p.email), raw = deCaps(cleanBusiness(p.business)), seo = !!raw && (SEO_TITLE(raw) || RISKY_NAME.test(raw) || GENERIC_NAME(raw)), business = seo ? "your practice" : raw;
     const key = `chiro:${e}:1`;
     if (!business || isCustomer(e) || FRANCHISE.test(e) || usedKeys.has(key)) continue;
     lanes.chiro.push({ email: e, quiet: 60, build: async () => {
