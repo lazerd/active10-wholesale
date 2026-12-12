@@ -174,6 +174,8 @@ export async function planDay(opts: { date?: string; dryRun?: boolean } = {}): P
     const a = age(when);
     const c = byEmail.get(e);
     if (c?.lastDate && c.lastDate >= String(when).slice(0, 10)) continue; // ordered since: done
+    // A newer request for the same person (a resend) replaces this one's follow-ups.
+    if (samples.some((o: any) => o.id !== r.id && lower(o.email) === e && Date.parse(o.created_at) > Date.parse(r.created_at))) continue;
     // Every two weeks after arrival, three at most (Darrin 12/12/26): step 1 at 2 weeks, step 2 at
     // 4, step 3 at 6. Keys are per request, so a resend gets its own run (Dr. Rae, 12/12/26).
     // Requests logged before 12/12/26 keep their old per-email key for step 1 so nobody hears it twice.
@@ -181,11 +183,13 @@ export async function planDay(opts: { date?: string; dryRun?: boolean } = {}): P
     const keyFor = (n: number) => (n === 1 && legacy ? `sample:${e}` : `sample:${r.id}:${n}`);
     let step = 0;
     if (!usedKeys.has(keyFor(1))) { if (a >= 14 && a <= 100) step = 1; } // 100: the autumn 2026 backlog's one follow-up
-    else if (!usedKeys.has(keyFor(2))) { if (a >= 28 && a < 42) step = 2; }
-    else if (!usedKeys.has(keyFor(3))) { if (a >= 42 && a < 56) step = 3; }
+    // Steps 2 and 3 count from the previous follow-up, not from delivery, so the autumn backlog
+    // (whose first follow-up went out 50-110 days after delivery) still gets its every-two-weeks run.
+    else if (!usedKeys.has(keyFor(2))) step = 2;
+    else if (!usedKeys.has(keyFor(3))) step = 3;
     if (!step) continue;
     const prev = step > 1 ? queue.find((q) => q.dedupe_key === keyFor(step - 1)) : null;
-    if (step > 1 && (prev?.status !== "sent" || !prev.sent_at || ref - Date.parse(prev.sent_at) < 12 * DAY_MS)) continue;
+    if (step > 1 && (prev?.status !== "sent" || !prev.sent_at || ref - Date.parse(prev.sent_at) < 14 * DAY_MS)) continue;
     const key = keyFor(step);
     if (step > 1) {
       lanes.sample_followup.push({ email: e, quiet: 12, repliedOkBefore: Date.parse(shippedAt) + DAY_MS, build: async () => {
