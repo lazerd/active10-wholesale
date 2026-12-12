@@ -255,6 +255,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Card/ACH processing fee: the order total includes it, so the invoice must too, on the same
+    // BankFee item June uses by hand (ORD-1083 went out $10.03 short without it, 12/10/26).
+    const fee = round2(Number(order.cc_fee) || 0);
+    if (fee > 0) {
+      lines.push({
+        LineNum: lines.length + 1,
+        Amount: fee,
+        DetailType: "SalesItemLineDetail",
+        Description: order.pay_method === "ach" ? "ACH bank processing fee" : "Credit or Debit card bank processing fee",
+        SalesItemLineDetail: { Qty: 1, UnitPrice: fee, ItemRef: { value: "123", name: "BankFee" } },
+      });
+    }
+
     const invoiceData: Record<string, unknown> = {
       CustomerRef: { value: qbCustomerId },
       Line: lines,
