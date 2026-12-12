@@ -172,10 +172,31 @@ export async function planDay(opts: { date?: string; dryRun?: boolean } = {}): P
     if (!shippedAt) continue;
     const when = r.delivered_at || r.est_delivery || new Date(Date.parse(shippedAt) + 5 * 86400000).toISOString();
     const a = age(when);
-    if (a < 14 || a > 100) continue; // 100: lets the autumn 2026 backlog get its one follow-up
-    const key = `sample:${e}`;
     const c = byEmail.get(e);
-    if (usedKeys.has(key) || (c?.lastDate && c.lastDate >= String(when).slice(0, 10))) continue;
+    if (c?.lastDate && c.lastDate >= String(when).slice(0, 10)) continue; // ordered since: done
+    // Every two weeks after arrival, three at most (Darrin 12/12/26): step 1 at 2 weeks, step 2 at
+    // 4, step 3 at 6. Keys are per request, so a resend gets its own run (Dr. Rae, 12/12/26).
+    // Requests logged before 12/12/26 keep their old per-email key for step 1 so nobody hears it twice.
+    const legacy = Date.parse(r.created_at || shippedAt) < Date.parse("2026-12-12T00:00:00Z");
+    const keyFor = (n: number) => (n === 1 && legacy ? `sample:${e}` : `sample:${r.id}:${n}`);
+    let step = 0;
+    if (!usedKeys.has(keyFor(1))) { if (a >= 14 && a <= 100) step = 1; } // 100: the autumn 2026 backlog's one follow-up
+    else if (!usedKeys.has(keyFor(2))) { if (a >= 28 && a < 42) step = 2; }
+    else if (!usedKeys.has(keyFor(3))) { if (a >= 42 && a < 56) step = 3; }
+    if (!step) continue;
+    const prev = step > 1 ? queue.find((q) => q.dedupe_key === keyFor(step - 1)) : null;
+    if (step > 1 && (prev?.status !== "sent" || !prev.sent_at || ref - Date.parse(prev.sent_at) < 12 * DAY_MS)) continue;
+    const key = keyFor(step);
+    if (step > 1) {
+      lanes.sample_followup.push({ email: e, quiet: 12, repliedOkBefore: Date.parse(shippedAt) + DAY_MS, build: async () => {
+        const g = prev!.meta?.greeting || "Hello,";
+        const m = step === 2 ? T.sampleFollowup2(g) : T.sampleFollowup3(g);
+        const subject = /^re:/i.test(prev!.subject || "") ? prev!.subject : `Re: ${prev!.subject || "Following up on your Active 10 samples"}`;
+        return { ...base, lane: "sample_followup", step, email: e, name: r.name, business: r.business, subject, text: m.text, dedupe_key: key, prospect_id: r.prospect_id || null,
+          meta: { greeting: g, sampleAt: when, threadId: prev!.gmail_thread_id || null, inReplyTo: prev!.message_id_header || null } };
+      } });
+      continue;
+    }
     lanes.sample_followup.push({ email: e, quiet: 5, repliedOkBefore: Date.parse(shippedAt) + DAY_MS, build: async () => {
       // 12/10b: a sample request with no person ("Function First" as both name and business) read as
       // a first name ("Hi Function,"), and SEO titles got "Hi Chiropractic in Virginia Beach, VA team,".

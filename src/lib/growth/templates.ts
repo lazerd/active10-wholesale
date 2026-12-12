@@ -105,6 +105,51 @@ Best regards,
 ${SIGN}`;
 }
 
+/** In-thread note the day USPS shows the samples delivered (Darrin 12/12/26). Same formal voice. */
+export function sampleDelivered(): string {
+  return `Hello,
+
+USPS shows that your Active 10 samples were delivered. If you do not see the package, please check with your front desk, and let me know if it cannot be found and I will send another.
+
+I will follow up in about two weeks to hear how it worked for you and your patients.
+
+Best regards,
+
+${SIGN}`;
+}
+
+/** Second follow-up, two weeks after the first, in the same thread. */
+export function sampleFollowup2(greeting: string): Mail {
+  return {
+    subject: "Following up on your Active 10 samples",
+    text: `${greeting}
+
+I wanted to check back in on the Active 10 samples. Have you had a chance to try them yourself or with any patients? Even a short note on what you thought would be helpful.
+
+If you would like to carry it, either starter kit can be ordered by replying here or through https://wholesale.getactive10.com, and I am happy to answer any questions.
+
+Best regards,
+
+${SIGN}`,
+  };
+}
+
+/** Third and last follow-up, two weeks after the second. */
+export function sampleFollowup3(greeting: string): Mail {
+  return {
+    subject: "Following up on your Active 10 samples",
+    text: `${greeting}
+
+This is my last note about the Active 10 samples, as I do not want to fill your inbox. If the timing is not right, no problem at all. If you would like to try it in your office, just reply here and I will take care of the rest.
+
+Thank you again for giving it a look.
+
+Best regards,
+
+${SIGN}`,
+  };
+}
+
 /** After a sample went out and nothing came back. */
 export function sampleFollowup(greeting: string): Mail {
   return {
