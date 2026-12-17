@@ -183,8 +183,8 @@ export async function discover(sb: SupabaseClient, s: Settings, deadline: number
   if ((count || 0) >= want) return { skipped: "buffer full", buffer: count };
 
   const [prospects, customers] = await Promise.all([
-    fetchAll<any>(() => sb.from("outreach_prospects").select("email, website")),
-    fetchAll<any>(() => sb.from("customers").select("email")),
+    fetchAll<any>(() => sb.from("outreach_prospects").select("email, website").order("id")),
+    fetchAll<any>(() => sb.from("customers").select("email").order("id")),
   ]);
   const haveEmail = new Set<string>(), haveHost = new Set<string>();
   for (const p of prospects) { if (p.email) haveEmail.add(p.email.toLowerCase()); const h = hostOf(p.website || ""); if (h) haveHost.add(h); }

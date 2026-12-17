@@ -14,8 +14,8 @@ export type Vars = Record<string, string | null | undefined>;
 export async function laneStats(sb: SupabaseClient): Promise<Record<string, LaneStat>> {
   const since = new Date(Date.now() - 45 * 86400000).toISOString();
   const [rows, replies] = await Promise.all([
-    fetchAll<any>(() => sb.from("growth_queue").select("lane, email, approval, status, reject_reason, meta").gte("created_at", since)),
-    fetchAll<any>(() => sb.from("growth_events").select("email").eq("kind", "reply").gte("at", since)),
+    fetchAll<any>(() => sb.from("growth_queue").select("lane, email, approval, status, reject_reason, meta").gte("created_at", since).order("id")),
+    fetchAll<any>(() => sb.from("growth_events").select("email").eq("kind", "reply").gte("at", since).order("id")),
   ]);
   const replied = new Set(replies.map((r) => String(r.email).toLowerCase()));
   const out: Record<string, LaneStat> = {};

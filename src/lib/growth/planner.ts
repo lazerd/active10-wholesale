@@ -80,13 +80,13 @@ export async function planDay(opts: { date?: string; dryRun?: boolean } = {}): P
   if (!dry) await sb.from("growth_queue").update({ status: "skipped", skip_reason: "not sent on its day" }).eq("status", "planned").lt("plan_date", ptParts().date);
 
   const [sup, events, queue, portal, prospects, samples, products] = await Promise.all([
-    fetchAll<any>(() => sb.from("growth_suppression").select("email")),
-    fetchAll<any>(() => sb.from("growth_events").select("email, kind, at").gte("at", new Date(ref - 60 * DAY_MS).toISOString())),
-    fetchAll<any>(() => sb.from("growth_queue").select("id, email, lane, step, status, dedupe_key, sent_at, subject, gmail_thread_id, message_id_header, meta, name, business, qb_customer_id").in("status", ["planned", "sending", "sent", "rejected"])),
-    fetchAll<any>(() => sb.from("customers").select("email")),
-    fetchAll<any>(() => sb.from("outreach_prospects").select("id, name, business, email, type, source, status, touch_count, last_contacted_at, created_at").in("type", ["chiropractor", "club"])),
-    fetchAll<any>(() => sb.from("sample_requests").select("*")),
-    fetchAll<any>(() => sb.from("products").select("name, qb_sku")),
+    fetchAll<any>(() => sb.from("growth_suppression").select("email").order("email")),
+    fetchAll<any>(() => sb.from("growth_events").select("email, kind, at").gte("at", new Date(ref - 60 * DAY_MS).toISOString()).order("id")),
+    fetchAll<any>(() => sb.from("growth_queue").select("id, email, lane, step, status, dedupe_key, sent_at, subject, gmail_thread_id, message_id_header, meta, name, business, qb_customer_id").in("status", ["planned", "sending", "sent", "rejected"]).order("id")),
+    fetchAll<any>(() => sb.from("customers").select("email").order("id")),
+    fetchAll<any>(() => sb.from("outreach_prospects").select("id, name, business, email, type, source, status, touch_count, last_contacted_at, created_at").in("type", ["chiropractor", "club"]).order("id")),
+    fetchAll<any>(() => sb.from("sample_requests").select("*").order("id")),
+    fetchAll<any>(() => sb.from("products").select("name, qb_sku").order("id")),
   ]);
   const skuNames: Record<string, string> = {};
   for (const p of products) if (p.qb_sku) skuNames[String(p.qb_sku).toLowerCase()] = p.name;

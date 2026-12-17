@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { fetchAll } from "@/lib/growth/config";
 import { generatePitch, nextAngle, ANGLES } from "@/lib/outreachPitch";
 import { getGmailAccess, gmailRepliesFrom } from "@/lib/gmail";
 
@@ -38,7 +39,7 @@ export async function prepareBatch(
   try {
     const token = await getGmailAccess();
     if (token) {
-      const { data: ps } = await sb.from("outreach_prospects").select("id, email, status").in("status", ["emailed", "followed_up"]);
+      const ps = await fetchAll<any>(() => sb.from("outreach_prospects").select("id, email, status").in("status", ["emailed", "followed_up"]).order("id"));
       const list = (ps || []).filter((p) => p.email);
       if (list.length) {
         const repliedEmails = await gmailRepliesFrom(token, list.map((p) => p.email as string));

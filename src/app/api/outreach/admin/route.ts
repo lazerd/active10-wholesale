@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { fetchAll } from "@/lib/growth/config";
 import { generatePitch, generateLinkedInPitch, nextAngle, ANGLES } from "@/lib/outreachPitch";
 import { getGmailAccess, gmailSend, gmailRepliesFrom, gmailCreateDraft, gmailExistingDraftKeys } from "@/lib/gmail";
 import { prepareBatch } from "@/lib/outreachBatch";
@@ -57,9 +58,9 @@ export async function POST(req: NextRequest) {
     const action = body.action;
 
     if (action === "list") {
-      const [{ data: prospects }, { data: touches }, { data: settings }] = await Promise.all([
-        supabaseAdmin.from("outreach_prospects").select("*").order("created_at", { ascending: false }),
-        supabaseAdmin.from("outreach_touches").select("id, prospect_id, angle, subject, body, connect_note, channel, status, sent_at").order("created_at", { ascending: false }),
+      const [prospects, touches, { data: settings }] = await Promise.all([
+        fetchAll<any>(() => supabaseAdmin.from("outreach_prospects").select("*").order("created_at", { ascending: false }).order("id")),
+        fetchAll<any>(() => supabaseAdmin.from("outreach_touches").select("id, prospect_id, angle, subject, body, connect_note, channel, status, sent_at").order("created_at", { ascending: false }).order("id")),
         supabaseAdmin.from("outreach_settings").select("standing_instructions").eq("id", "default").single(),
       ]);
       const ps = prospects || [], ts = touches || [];
@@ -78,7 +79,8 @@ export async function POST(req: NextRequest) {
       }
       const angles = Object.entries(angleStats).map(([angle, s]) => ({ angle, ...s, rate: s.sent ? Math.round((s.replied / s.sent) * 100) : 0 })).sort((a, b) => b.rate - a.rate || b.sent - a.sent);
 
-      const rows = ps.map((p) => ({ ...p, touches: (byProspect[p.id] || []).map((t) => ({ id: t.id, angle: t.angle, subject: t.subject, body: t.body, connect_note: t.connect_note, channel: t.channel, status: t.status, sent_at: t.sent_at })) }));
+      // Only drafts are editable on the page; leaving out sent letters keeps the full list under Vercel's 4.5 MB reply limit.
+      const rows = ps.map((p) => ({ ...p, touches: (byProspect[p.id] || []).map((t) => ({ id: t.id, angle: t.angle, subject: t.subject, body: t.status === "draft" ? t.body : "", connect_note: t.connect_note, channel: t.channel, status: t.status, sent_at: t.sent_at })) }));
       const funnel = {
         total: ps.length,
         prospected: ps.filter((p) => p.status === "prospected").length,
@@ -223,7 +225,7 @@ export async function POST(req: NextRequest) {
     if (action === "check_replies") {
       const token = await getGmailAccess();
       if (!token) return NextResponse.json({ error: "Gmail isn't connected." }, { status: 400 });
-      const { data: ps } = await supabaseAdmin.from("outreach_prospects").select("id, email, status").in("status", ["emailed", "followed_up"]);
+      const ps = await fetchAll<any>(() => supabaseAdmin.from("outreach_prospects").select("id, email, status").in("status", ["emailed", "followed_up"]).order("id"));
       const list = (ps || []).filter((p) => p.email);
       if (!list.length) return NextResponse.json({ ok: true, replies: 0 });
       const repliedEmails = await gmailRepliesFrom(token, list.map((p) => p.email as string));

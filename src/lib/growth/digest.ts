@@ -1,5 +1,5 @@
 import { SupabaseClient } from "@supabase/supabase-js";
-import { SITE, LANE_LABEL, Lane, Settings, sign, deckKey, DEFAULT_CAPS } from "./config";
+import { SITE, LANE_LABEL, Lane, Settings, sign, deckKey, DEFAULT_CAPS, fetchAll } from "./config";
 import { laneStats, learnedLines } from "./learning";
 import { variantStats } from "./abtest";
 import type { PlanResult } from "./planner";
@@ -16,9 +16,9 @@ export async function sendDigest(sb: SupabaseClient, s: Settings, plan: PlanResu
   if (!key) return;
 
   const since = new Date(Date.now() - 3 * 86400000).toISOString();
-  const [{ data: sent }, { data: ev }] = await Promise.all([
-    sb.from("growth_queue").select("email, name, business, lane, status, sent_at").eq("status", "sent").gte("sent_at", new Date(Date.now() - 45 * 86400000).toISOString()),
-    sb.from("growth_events").select("email, kind, at, meta").gte("at", since).in("kind", ["reply", "bounce", "unsubscribe"]),
+  const [sent, ev] = await Promise.all([ // fetchAll: 45 days of sends is over the 1,000-row cap
+    fetchAll<any>(() => sb.from("growth_queue").select("email, name, business, lane, status, sent_at").eq("status", "sent").gte("sent_at", new Date(Date.now() - 45 * 86400000).toISOString()).order("sent_at").order("id")),
+    fetchAll<any>(() => sb.from("growth_events").select("email, kind, at, meta").gte("at", since).in("kind", ["reply", "bounce", "unsubscribe"]).order("at").order("id")),
   ]);
   const mailed = new Map<string, any>();
   for (const r of sent || []) mailed.set(String(r.email).toLowerCase(), r);

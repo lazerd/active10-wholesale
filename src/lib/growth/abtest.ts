@@ -46,8 +46,8 @@ export async function variantStats(sb: SupabaseClient, lane?: string): Promise<V
   let vq = sb.from("growth_variants").select("*").in("status", ["active", "proposed", "retired"]);
   if (lane) vq = vq.eq("lane", lane);
   const { data: variants } = await vq.order("created_at");
-  const sent = await fetchAll<any>(() => sb.from("growth_queue").select("variant_id, email, sent_at").eq("status", "sent").not("variant_id", "is", null));
-  const events = await fetchAll<any>(() => sb.from("growth_events").select("email, kind, at").in("kind", ["reply", "unsubscribe"]));
+  const sent = await fetchAll<any>(() => sb.from("growth_queue").select("variant_id, email, sent_at").eq("status", "sent").not("variant_id", "is", null).order("id"));
+  const events = await fetchAll<any>(() => sb.from("growth_events").select("email, kind, at").in("kind", ["reply", "unsubscribe"]).order("id"));
   const firstEvent = new Map<string, { reply?: number; unsub?: number }>();
   for (const e of events) {
     const k = String(e.email).toLowerCase(), t = Date.parse(e.at);

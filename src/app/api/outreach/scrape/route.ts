@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { fetchAll } from "@/lib/growth/config";
 
 export const maxDuration = 60;
 
@@ -223,9 +224,9 @@ export async function POST(req: NextRequest) {
     if (!sites.length) return NextResponse.json({ ok: true, added: 0, found: [], note: "Search returned no practice sites (search engines sometimes block server requests — try pasting practice URLs directly)." });
 
     // Existing emails to dedupe against (customers + prospects)
-    const [{ data: custs }, { data: existing }] = await Promise.all([
-      supabaseAdmin.from("customers").select("email"),
-      supabaseAdmin.from("outreach_prospects").select("email, website"),
+    const [custs, existing] = await Promise.all([
+      fetchAll<any>(() => supabaseAdmin.from("customers").select("email").order("id")),
+      fetchAll<any>(() => supabaseAdmin.from("outreach_prospects").select("email, website").order("id")),
     ]);
     const known = new Set<string>();
     (custs || []).forEach((c) => c.email && known.add(c.email.toLowerCase()));
