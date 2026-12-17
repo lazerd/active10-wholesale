@@ -64,7 +64,7 @@ export async function tick() {
   const live = s.enabled && (!s.start_date || pt.date >= s.start_date) && s.paused_on !== pt.date && weekday;
   out.live = live;
   if (live && token && pt.minutes >= s.window_start - 5 && pt.minutes <= s.window_end + 90) {
-    out.sent = await sendDue(sb, token, 4, s.require_approval !== false, s); // 4/tick ≈ 168/day in the 7h window (100 cold/day since 11/17)
+    out.sent = await sendDue(sb, token, 8, s.require_approval !== false, s); // 8/tick ≈ 400/day across the 8:30am–5pm PT run (Darrin 12/17/26: send more every day)
   }
 
   // Resend bounces and spam complaints never reach Gmail; ask Resend.
