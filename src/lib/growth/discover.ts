@@ -136,21 +136,26 @@ const unentity = (t: string) =>
    .replace(/&#x([0-9a-f]+);/gi, (_m, h) => String.fromCharCode(parseInt(h, 16)))
    .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&apos;|&rsquo;|&lsquo;/g, "'").replace(/&nbsp;/g, " ").replace(/&ndash;|&mdash;/g, "-");
 
-/** One search's worth: Brave → practice sites (6 at a time) → their own email → Gemini-cleaned name. */
+/** One search's worth of Brave results, put through addPractices. */
 async function searchOnce(sb: SupabaseClient, cursor: number, deadline: number, haveEmail: Set<string>, haveHost: Set<string>) {
   const lap = Math.floor(cursor / CITIES.length);
   const city = CITIES[cursor % CITIES.length];
   const q = `${QUERIES[lap % QUERIES.length]} ${city}`;
   const offset = Math.floor(lap / QUERIES.length) % 10; // Brave allows pages 0–9
-  const results = await brave(q, offset);
+  const r = await addPractices(sb, (await brave(q, offset)).map((x: { title: string; url: string }) => ({ ...x, city })), deadline, haveEmail, haveHost);
+  return { q: offset ? `${q} (p${offset + 1})` : q, ...r };
+}
+
+/** Practice sites (6 at a time) → their own published email → Gemini-cleaned name → prospect. Also used by scripts/_osm-discover.ts. */
+export async function addPractices(sb: SupabaseClient, results: { title: string; url: string; city: string | null }[], deadline: number, haveEmail: Set<string>, haveHost: Set<string>, notes?: string) {
   let added = 0, looked = 0;
-  const todo = results.filter((r: { url: string }) => {
+  const todo = results.filter((r) => {
     const host = hostOf(r.url);
     if (!host || haveHost.has(host) || SKIP_HOSTS.some((x) => host.includes(x))) return false;
     haveHost.add(host);
     return true;
   });
-  const one = async (r: { title: string; url: string }) => {
+  const one = async (r: { title: string; url: string; city: string | null }) => {
     if (Date.now() > deadline) return;
     const host = hostOf(r.url);
     looked++;
@@ -164,7 +169,7 @@ async function searchOnce(sb: SupabaseClient, cursor: number, deadline: number, 
     const c = await clean(title, textOf(home));
     if (!c.ok || !c.business) return;
     const { error } = await sb.from("outreach_prospects").insert({
-      name: c.last ? `Dr. ${c.last}` : null, business: unentity(c.business), email, website: `https://${host}`, city,
+      name: c.last ? `Dr. ${c.last}` : null, business: unentity(c.business), email, website: `https://${host}`, city: r.city, ...(notes ? { notes } : {}),
       type: "chiropractor", source: "growth discovery", status: "prospected", channel: "email", touch_count: 0,
     });
     if (!error) added++;
@@ -173,7 +178,7 @@ async function searchOnce(sb: SupabaseClient, cursor: number, deadline: number, 
     if (Date.now() > deadline) break;
     await Promise.all(todo.slice(i, i + 6).map(one));
   }
-  return { q: offset ? `${q} (p${offset + 1})` : q, looked, added };
+  return { looked, added };
 }
 
 /** Keeps the chiro buffer stocked: as many searches as fit before `deadline`. */
@@ -196,7 +201,13 @@ export async function discover(sb: SupabaseClient, s: Settings, deadline: number
   const runs: any[] = [];
   while (Date.now() < deadline - 8000 && (count || 0) + added < want) {
     await sb.from("growth_settings").update({ city_cursor: cursor + 1 }).eq("id", "default");
-    const r = await searchOnce(sb, cursor, deadline, haveEmail, haveHost);
+    let r;
+    try { r = await searchOnce(sb, cursor, deadline, haveEmail, haveHost); }
+    catch (e) {
+      // The search failed (Brave 402 = monthly limit used up, 12/17/26): hand the city back, or every tick skips one.
+      await sb.from("growth_settings").update({ city_cursor: cursor }).eq("id", "default").eq("city_cursor", cursor + 1);
+      throw e;
+    }
     cursor++;
     added += r.added;
     runs.push(r);
