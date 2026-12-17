@@ -40,7 +40,7 @@ const SEO_TITLE = (s: string) =>
   // "Upper Cervical Chiropractor Scottsdale AZ"
   /\b[Cc]hiropractors? [A-Z][A-Za-z .'-]+,? [A-Z]{2}$/.test(s) ||
   // "Mobile Chiropractor In Utah", "Sports Massage in Temecula": service + in/near + place
-  /\b(chiropractors?|massage|adjustments?)( care)? (in|near) [A-Z][A-Za-z.'-]+( [A-Z][A-Za-z.'-]+)?$/i.test(s);
+  /\b(chiropractic|chiropractors?|massage|adjustments?|sports medicine|primary care)( care)? (in|near) (?!(motion|balance|action|harmony|touch|line|hand|mind)\b)[A-Z][A-Za-z.'-]+( [A-Z][A-Za-z.'-]+)?$/i.test(s); // 12/17: "Chiropractic Care in St Louis"; "Chiropractic in Motion" stays
 /** Names that read as cannabis in a subject line ("3 free tubes for THC?"), unsafe under the 12/11/2026 hemp rule. Use the generic fallback. */
 const RISKY_NAME = /\b(thc|cbd|hemp|cannabis|marijuana|weed|kratom|420)\b/i;
 /** 12/10c: names made only of generic words ("Chiropractic Care", "Family Chiropractic", "The Wellness Center") make a weak, spammy subject. Use the generic fallback. */
