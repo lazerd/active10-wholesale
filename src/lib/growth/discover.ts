@@ -177,7 +177,7 @@ async function searchOnce(sb: SupabaseClient, cursor: number, deadline: number, 
 /** Keeps the chiro buffer stocked: as many searches as fit before `deadline`. */
 export async function discover(sb: SupabaseClient, s: Settings, deadline: number, opts: { buffer?: number } = {}) {
   if (!process.env.BRAVE_API_KEY) return { skipped: "no BRAVE_API_KEY" };
-  const want = opts.buffer ?? 300; // 100/day cold (11/17) → keep ~3 days ready
+  const want = opts.buffer ?? 600; // 200/day cold (12/17) → keep ~3 days ready
   const { count } = await sb.from("outreach_prospects").select("id", { count: "exact", head: true })
     .eq("type", "chiropractor").eq("status", "prospected").eq("source", "growth discovery");
   if ((count || 0) >= want) return { skipped: "buffer full", buffer: count };
