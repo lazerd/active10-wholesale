@@ -51,7 +51,7 @@ async function page(url: string, ms: number): Promise<string> {
 }
 
 function pickEmail(html: string, host: string): string | null {
-  const found = (html.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || []).map((x) => x.toLowerCase());
+  const found = (html.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || []).map((x) => x.toLowerCase().replace(GLUED, ""));
   const ok = found.filter((e) =>
     !/\.(png|jpe?g|gif|svg|webp|css|js)$/.test(e) && !/(sentry|wixpress|example|domain|yourname|placeholder|godaddy|squarespace|wordpress)\./.test(e) &&
     !/@(mysite|yoursite|email|website|test)\./.test(e) &&
@@ -67,6 +67,8 @@ function pickEmail(html: string, host: string): string | null {
   return good.find(own) || good[0] || null;
 }
 
+// Text stuck to the front of an address: "www.name@gmail.com", "516-7878.info@..." (both bounced 12/14-12/15), "u003einfo@...".
+const GLUED = /^(?:u00[0-9a-f]{2}|www\.|(?:\d{3}[-.])?\d{3}[-.]\d{4}[-.]?(?=[a-z]))+/;
 // Placeholders, URL-encoded junk ("%20name@...") and obfuscation decoys.
 const JUNK_EMAIL = /%|^[._+-]|(placeholder|template|example|sample|dummy|lorem)[^@]*@|^(john|jane)(\.?doe)?@|@doe\.com$|^(name|user|your|you|someone|firstname|first\.last|email)@|^(?=[a-z0-9]{12,}@)(?:[a-z]*\d+(?!\d)){3}/;
 
