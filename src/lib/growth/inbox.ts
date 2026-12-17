@@ -113,7 +113,7 @@ export async function scanInbox(sb: SupabaseClient, token: string, s: Settings) 
     await event(sb, from, "reply", id, { subject: subj, snippet: words.slice(0, 240) });
     res.replies++;
     res.cancelled += await cancelPlanned(sb, from, "they wrote in");
-    await sb.from("outreach_prospects").update({ status: "replied" }).ilike("email", from).in("status", ["prospected", "emailed", "followed_up"]);
+    await sb.from("outreach_prospects").update({ status: "replied" }).ilike("email", from).in("status", ["prospected", "contacted", "emailed", "followed_up"]); // "contacted" = naturopath loader (12/17)
     if (UNSUB.test(words) || UNSUB_NO.test(words) || UNSUB.test(subj.replace(/^re:\s*/i, "")) || DONE.test(words)) {
       await suppress(sb, from, "asked to stop");
       await event(sb, from, "unsubscribe", id, { snippet: words.slice(0, 240) });
