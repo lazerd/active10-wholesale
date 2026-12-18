@@ -27,7 +27,7 @@ const SAMPLE_OFFER = /samples? for|free sample|free tubes?|pro shop/i;
 // (TLC Chiropractic) got the "samples are on the road" note with no address on file. A reply that
 // asks for prices or information only is left for Darrin, unless it also carries a ZIP code.
 const SAMPLE_INFO_ONLY = /^(?![\s\S]*\b\d{5}(-\d{4})?\b)[\s\S]*\b(price ?list|pricing|prices|catalog|brochure|more info|information|details|how much|cost)\b/i;
-const SAMPLE_YES = /\b\d{5}(-\d{4})?\b|\b(yes|sure|please send|send (me |us |them |some|samples)|would (love|like)|mail (it|them))\b/i;
+const SAMPLE_YES = /\b\d{5}(-\d{4})?\b|\b(yes|sure|please send|send (me |us |them |some|samples)|would (love|like)|mail (it|them)|welcome to send|feel free to send|go ahead|happy to try|give (it|them) a try)\b/i;
 
 /** Only the words they typed — drop the quoted original (which contains our own "no thanks" footer). */
 const ownWords = (snippet: string) => snippet.split(/\bOn [^\n]{0,90}wrote:|-----Original Message-----|From: /i)[0];
@@ -146,12 +146,17 @@ export async function scanInbox(sb: SupabaseClient, token: string, s: Settings) 
             });
             if (!insErr && hasZip) {
               const who = p?.business || p?.name || from;
+              // The snippet is ~200 chars, so addresses in a signature got cut off (12/17/26, Market
+              // Place Naturopathic: June got a slip with no address). Use the whole message, minus the
+              // quoted original, so the signature block with the address comes along.
+              const full = await getText(token, id).catch(() => m.snippet);
+              const body = (full.split(/\n>|\nOn [^\n]*\n?[^\n]*wrote:|-----Original Message-----/i)[0] || full).trim();
               // No link or extra step for June (Darrin 12/9/26): she ships as usual and the tracking is
               // picked up from the Stamps.com history, which then emails the customer.
               const slip = `Please ship ${tubes} free sample tube${tubes === 1 ? "" : "s"} to ${who}.
 
 Their reply (address is in it):
-${words.slice(0, 600)}
+${body.slice(0, 2500)}
 
 Email: ${from}`;
               try {
