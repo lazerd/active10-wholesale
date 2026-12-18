@@ -138,7 +138,8 @@ export async function scanInbox(sb: SupabaseClient, token: string, s: Settings) 
             const { data: p } = await sb.from("outreach_prospects").select("id, name, business, type").ilike("email", from).limit(1).maybeSingle();
             const shipToken = crypto.randomUUID().replace(/-/g, "");
             const tubes = /3 free tubes/i.test(subj) ? 3 : 1;
-            const hasZip = /\b\d{5}(-\d{4})?\b/.test(words);
+            const fullText = await getText(token, id).catch(() => m.snippet);
+            const hasZip = /\b\d{5}(-\d{4})?\b/.test(ownWords(fullText));
             const { error: insErr } = await sb.from("sample_requests").insert({
               name: p?.name || p?.business || from, business: p?.business || null, email: from, type: p?.type || "chiropractor",
               status: "requested", tubes, packets: tubes === 3 ? 0 : 6, notes: "auto-logged from their reply", prospect_id: p?.id || null,
@@ -149,7 +150,7 @@ export async function scanInbox(sb: SupabaseClient, token: string, s: Settings) 
               // The snippet is ~200 chars, so addresses in a signature got cut off (12/17/26, Market
               // Place Naturopathic: June got a slip with no address). Use the whole message, minus the
               // quoted original, so the signature block with the address comes along.
-              const full = await getText(token, id).catch(() => m.snippet);
+              const full = fullText;
               const body = (full.split(/\n>|\nOn [^\n]*\n?[^\n]*wrote:|-----Original Message-----/i)[0] || full).trim();
               // No link or extra step for June (Darrin 12/9/26): she ships as usual and the tracking is
               // picked up from the Stamps.com history, which then emails the customer.
