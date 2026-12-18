@@ -3,6 +3,7 @@ import { Settings } from "./config";
 import { listIds, getMeta, getText, addrOf, threadAddresses, sendMail } from "./gmailx";
 import { toHtml } from "./config";
 import { sampleConfirm } from "./templates";
+import { makeSampleLabel, oneLine } from "./sampleLabel";
 
 /**
  * Reads the activeformulations@ inbox since the last tick and turns it into
@@ -140,11 +141,11 @@ export async function scanInbox(sb: SupabaseClient, token: string, s: Settings) 
             const tubes = /3 free tubes/i.test(subj) ? 3 : 1;
             const fullText = await getText(token, id).catch(() => m.snippet);
             const hasZip = /\b\d{5}(-\d{4})?\b/.test(ownWords(fullText));
-            const { error: insErr } = await sb.from("sample_requests").insert({
+            const { data: newRow, error: insErr } = await sb.from("sample_requests").insert({
               name: p?.name || p?.business || from, business: p?.business || null, email: from, type: p?.type || "chiropractor",
               status: "requested", tubes, packets: tubes === 3 ? 0 : 6, notes: "auto-logged from their reply", prospect_id: p?.id || null,
               ship_token: shipToken, thread_id: m.threadId, thread_subject: subj, thread_msgid: m.h["message-id"] || null, request_text: words.slice(0, 600),
-            });
+            }).select("id").single();
             if (!insErr && hasZip) {
               const who = p?.business || p?.name || from;
               // The snippet is ~200 chars, so addresses in a signature got cut off (12/17/26, Market
@@ -154,15 +155,37 @@ export async function scanInbox(sb: SupabaseClient, token: string, s: Settings) 
               const body = (full.split(/\n>|\nOn [^\n]*\n?[^\n]*wrote:|-----Original Message-----/i)[0] || full).trim();
               // No link or extra step for June (Darrin 12/9/26): she ships as usual and the tracking is
               // picked up from the Stamps.com history, which then emails the customer.
-              const slip = `Please ship ${tubes} free sample tube${tubes === 1 ? "" : "s"} to ${who}.
+              // June OK'd getting the label itself (Darrin 12/18/26): buy a 4x6 Stamps.com label for the
+              // standard sample box (10x6x6, 1.25 lb, Ground Advantage) and attach it. If the address
+              // can't be read or validated, the slip goes out as before and she makes the label by hand.
+              const lab = newRow?.id ? await makeSampleLabel(sb, newRow.id, body) : { ok: false as const, why: "no request row" };
+              const tubeWord = `${tubes} free sample tube${tubes === 1 ? "" : "s"}`;
+              const slip = lab.ok
+                ? `Please ship ${tubeWord} to ${who}. The 4x6 shipping label is attached (USPS Ground Advantage, 10x6x6 box, 1.25 lb).
 
-Their reply (address is in it):
+Ship to:
+${oneLine(lab.to)}
+
+Tracking: ${lab.tracking}
+
+Their reply:
+${body.slice(0, 2500)}
+
+Email: ${from}`
+                : `Please ship ${tubeWord} to ${who}.
+
+${lab.why === "Stamps.com is not connected yet" ? "" : `(No label attached: ${lab.why}. Please make it in Stamps.com as usual.)\n\n`}Their reply (address is in it):
 ${body.slice(0, 2500)}
 
 Email: ${from}`;
               try {
-                await sendMail(token, { to: "activeformulationorders@gmail.com", subject: `SAMPLE: ship ${tubes} tube${tubes === 1 ? "" : "s"} to ${who}`, text: slip, html: toHtml(slip) });
-                await event(sb, from, "sample_pack_slip", id, { tubes });
+                await sendMail(token, {
+                  to: "activeformulationorders@gmail.com",
+                  subject: lab.ok ? `SAMPLE: label attached, ship ${tubes} tube${tubes === 1 ? "" : "s"} to ${who}` : `SAMPLE: ship ${tubes} tube${tubes === 1 ? "" : "s"} to ${who}`,
+                  text: slip, html: toHtml(slip),
+                  attachments: lab.ok ? [{ filename: `label-${who.replace(/[^A-Za-z0-9]+/g, "-").slice(0, 40)}-${lab.tracking}.pdf`, mime: "application/pdf", data: lab.pdf }] : undefined,
+                });
+                await event(sb, from, "sample_pack_slip", id, { tubes, label: lab.ok ? { tracking: lab.tracking, cost: lab.cost, balance: lab.balance } : { failed: lab.why } });
               } catch (e: any) {
                 await event(sb, from, "sample_pack_slip_failed", id, { error: String(e?.message || e).slice(0, 200) });
               }
@@ -197,14 +220,14 @@ Email: ${from}`;
   // Nothing gets forgotten: a sample that was requested but not marked shipped after 2 days
   // earns a nudge to the orders inbox, at most once every 2 days, for up to 2 weeks.
   try {
-    const { data: waiting } = await sb.from("sample_requests").select("id, business, name, email, tubes, ship_token, request_text, created_at").eq("status", "requested").not("ship_token", "is", null);
+    const { data: waiting } = await sb.from("sample_requests").select("id, business, name, email, tubes, ship_token, request_text, created_at, label_tracking").eq("status", "requested").not("ship_token", "is", null);
     for (const w of waiting || []) {
       const ageDays = (Date.now() - Date.parse(w.created_at)) / 86400000;
       if (ageDays < 3 || ageDays > 14 || !w.email) continue;
       const { data: last } = await sb.from("growth_events").select("at").eq("email", String(w.email).toLowerCase()).eq("kind", "sample_ship_nudge").order("at", { ascending: false }).limit(1);
       if (last?.length && Date.now() - Date.parse(last[0].at) < 4 * 86400000) continue;
       const who = w.business || w.name || w.email;
-      const note = `${who} asked for free samples ${Math.floor(ageDays)} days ago and no shipping label shows for them yet.
+      const note = `${who} asked for free samples ${Math.floor(ageDays)} days ago and ${w.label_tracking ? `the label we sent (tracking ${w.label_tracking}) hasn't been scanned by USPS yet` : "no shipping label shows for them yet"}.
 
 Their reply:
 ${w.request_text || "(see the original email)"}`;

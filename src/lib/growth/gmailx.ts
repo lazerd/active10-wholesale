@@ -83,18 +83,32 @@ const b64url = (s: string) => Buffer.from(s, "utf8").toString("base64").replace(
 
 export async function sendMail(
   token: string,
-  m: { to: string; subject: string; text: string; html: string; threadId?: string | null; inReplyTo?: string | null },
+  m: { to: string; subject: string; text: string; html: string; threadId?: string | null; inReplyTo?: string | null; attachments?: { filename: string; mime: string; data: Buffer }[] },
 ): Promise<{ id: string; threadId: string; messageId: string | null }> {
   const boundary = "a10" + Math.random().toString(36).slice(2);
   const head = [`To: ${m.to}`, `Subject: ${encodeMimeHeader(m.subject)}`, "MIME-Version: 1.0"];
   if (m.inReplyTo) head.push(`In-Reply-To: ${m.inReplyTo}`, `References: ${m.inReplyTo}`);
-  head.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
-  const mime = [
-    ...head, "",
+  const alt = [
     `--${boundary}`, 'Content-Type: text/plain; charset="UTF-8"', "Content-Transfer-Encoding: base64", "", b64(m.text), "",
     `--${boundary}`, 'Content-Type: text/html; charset="UTF-8"', "Content-Transfer-Encoding: base64", "", b64(m.html), "",
     `--${boundary}--`,
-  ].join("\r\n");
+  ];
+  let mime: string;
+  if (m.attachments?.length) {
+    // multipart/mixed wrapping the text/html alternative, then each file (shipping labels, 12/18/26).
+    const mixed = "a10m" + Math.random().toString(36).slice(2);
+    head.push(`Content-Type: multipart/mixed; boundary="${mixed}"`);
+    const parts = [...head, "", `--${mixed}`, `Content-Type: multipart/alternative; boundary="${boundary}"`, "", ...alt, ""];
+    for (const a of m.attachments) {
+      parts.push(`--${mixed}`, `Content-Type: ${a.mime}; name="${a.filename}"`, `Content-Disposition: attachment; filename="${a.filename}"`,
+        "Content-Transfer-Encoding: base64", "", a.data.toString("base64").replace(/.{76}/g, "$&\r\n"), "");
+    }
+    parts.push(`--${mixed}--`);
+    mime = parts.join("\r\n");
+  } else {
+    head.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
+    mime = [...head, "", ...alt].join("\r\n");
+  }
   const body: any = { raw: b64url(mime) };
   if (m.threadId) body.threadId = m.threadId;
   const r = await fetch(`${G}/messages/send`, {
