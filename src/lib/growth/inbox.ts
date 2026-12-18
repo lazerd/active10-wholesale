@@ -28,7 +28,7 @@ const SAMPLE_OFFER = /samples? for|free sample|free tubes?|pro shop/i;
 // (TLC Chiropractic) got the "samples are on the road" note with no address on file. A reply that
 // asks for prices or information only is left for Darrin, unless it also carries a ZIP code.
 const SAMPLE_INFO_ONLY = /^(?![\s\S]*\b\d{5}(-\d{4})?\b)[\s\S]*\b(price ?list|pricing|prices|catalog|brochure|more info|information|details|how much|cost)\b/i;
-const SAMPLE_YES = /\b\d{5}(-\d{4})?\b|\b(yes|sure|please send|send (me |us |them |some|samples)|would (love|like)|mail (it|them)|welcome to send|feel free to send|go ahead|happy to try|give (it|them) a try)\b/i;
+const SAMPLE_YES = /\b\d{5}(-\d{4})?\b|\b(yes|sure|please send|send (me |us |them |some|samples)|would (love|like)|mail (it|them)|welcome to send|feel free to send|go ahead|happy to try|give (it|them) a try|(?<!not |not be |n't be |never |longer )interested in (trying|sampling|the (free )?(samples|tubes)))\b/i;
 
 /** Only the words they typed — drop the quoted original (which contains our own "no thanks" footer). */
 const ownWords = (snippet: string) => snippet.split(/\bOn [^\n]{0,90}wrote:|-----Original Message-----|From: /i)[0];
