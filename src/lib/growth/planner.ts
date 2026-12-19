@@ -1,3 +1,4 @@
+import { smallHostDomains } from "./mailhost";
 import {
   db, loadSettings, fetchAll, ptParts, ptToUtc, isWeekendDate, isInternal, greetingFor, withFooter, toHtml,
   FREE_MAIL, DAY_MS, LANE_ORDER, OVERFLOW_ORDER, DEFAULT_CAPS, Lane, fixMojibake, looksWholesale, shortGreeting, monthDay, monthYear, COLD_FIRST,
@@ -297,8 +298,12 @@ export async function planDay(opts: { date?: string; dryRun?: boolean } = {}): P
   }
 
   // ── cold first touch: chiropractors (work domains first), then DCA clubs ──
+  // Small mail hosts bounce about 3x as often, so they go last (mailhost.ts).
+  const smallHost = coldCap > 0 ? await smallHostDomains(prospects.filter((p) => p.status === "prospected" && p.email).map((p) => p.email)) : new Set<string>();
+  const risk = (p: any) => (smallHost.has(domainOf(lower(p.email))) ? 1 : 0);
+  mark("mail hosts");
   const workFirst = (a: any, b: any) =>
-    (FREE_MAIL.has(domainOf(lower(a.email))) ? 1 : 0) - (FREE_MAIL.has(domainOf(lower(b.email))) ? 1 : 0) || String(a.created_at).localeCompare(String(b.created_at));
+    risk(a) - risk(b) || (FREE_MAIL.has(domainOf(lower(a.email))) ? 1 : 0) - (FREE_MAIL.has(domainOf(lower(b.email))) ? 1 : 0) || String(a.created_at).localeCompare(String(b.created_at));
   for (const p of prospects.filter((p) => p.type === "chiropractor" && p.status === "prospected" && p.email).sort(workFirst)) {
     const e = lower(p.email), raw = deCaps(cleanBusiness(p.business)), seo = !!raw && (SEO_TITLE(raw) || RISKY_NAME.test(raw) || GENERIC_NAME(raw)), business = seo ? "your practice" : raw;
     const key = `chiro:${e}:1`;
