@@ -105,13 +105,15 @@ Best regards,
 ${SIGN}`;
 }
 
-/** In-thread note the day USPS shows the samples delivered (Darrin 12/12/26). Same formal voice. */
-export function sampleDelivered(): string {
+/** In-thread note the day USPS shows the samples delivered (Darrin 12/12/26). Same formal voice.
+ *  12/18/26: never offers a free resend. Shops (type "retail") have customers, not patients. */
+export function sampleDelivered(type?: string | null): string {
+  const shop = type === "retail";
   return `Hello,
 
-USPS shows that your Active 10 samples were delivered. If you do not see the package, please check with your front desk, and let me know if it cannot be found and I will send another.
+USPS shows that your Active 10 samples were delivered.${shop ? "" : " If you do not see the package, please check with your front desk."}
 
-I will follow up in about two weeks to hear how it worked for you and your patients.
+I will follow up in about two weeks to hear how it worked for you and your ${shop ? "customers" : "patients"}.
 
 Best regards,
 

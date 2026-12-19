@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
     if (!emailed && fresh && r.email && r.tracking_emailed_at) {
       const gm = await getGmailAccess();
       if (!gm) return NextResponse.json({ error: "Email is not connected; nothing was saved." }, { status: 503 });
-      const text = sampleDelivered();
+      const text = sampleDelivered(r.type);
       const subj = r.thread_subject ? (/^re:/i.test(r.thread_subject) ? r.thread_subject : `Re: ${r.thread_subject}`) : "Re: Your Active 10 samples are on the way";
       await sendMail(gm, { to: r.email, subject: subj, text, html: toHtml(text), threadId: r.thread_id || null, inReplyTo: r.thread_msgid || null });
       patch.delivered_emailed_at = new Date().toISOString();
