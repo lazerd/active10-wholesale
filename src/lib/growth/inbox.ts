@@ -71,6 +71,28 @@ async function cancelPlanned(sb: SupabaseClient, email: string, reason: string):
   return data?.length || 0;
 }
 
+const FREEMAIL = /@(gmail|yahoo|hotmail|outlook|aol|icloud|me|msn|live|comcast|att|sbcglobal|protonmail|proton)\./i;
+/**
+ * Offices often answer from a different address than the one we wrote to (info@ gets the letter,
+ * the doctor replies from their own). Everything below keys on the sender, so the address we wrote
+ * to stayed on the list: Dynamic Wellness said "No thanks" 11/29/26 and was planned again for 12/21.
+ * Find the letter by its subject; if several people got that subject, only a same-domain match counts.
+ */
+export async function wroteToInstead(sb: SupabaseClient, from: string, subj: string): Promise<string | null> {
+  if (!/^\s*(re|aw)\s*:/i.test(subj)) return null;
+  const base = subj.replace(/^(\s*(re|aw|fwd?)\s*:\s*)+/i, "").trim();
+  if (base.length < 8) return null;
+  const { data: own } = await sb.from("growth_queue").select("id").eq("email", from.toLowerCase()).eq("status", "sent").limit(1);
+  if (own?.length) return null;
+  const since = new Date(Date.now() - 90 * 86400000).toISOString();
+  const { data } = await sb.from("growth_queue").select("email").in("subject", [base, `Re: ${base}`]).eq("status", "sent").gte("sent_at", since).order("sent_at", { ascending: false }).limit(1000);
+  const sent = Array.from(new Set((data || []).map((q: any) => String(q.email).toLowerCase())));
+  if (sent.length === 1) return sent[0];
+  const dom = from.toLowerCase().slice(from.lastIndexOf("@"));
+  const same = FREEMAIL.test(from) ? [] : sent.filter((e) => e.endsWith(dom));
+  return same.length === 1 ? same[0] : null;
+}
+
 export async function scanInbox(sb: SupabaseClient, token: string, s: Settings) {
   const startedAt = new Date().toISOString();
   const since = s.last_inbox_scan ? Math.floor(Date.parse(s.last_inbox_scan) / 1000) - 900 : Math.floor(Date.now() / 1000) - 2 * 86400;
@@ -138,9 +160,20 @@ export async function scanInbox(sb: SupabaseClient, token: string, s: Settings) 
     res.replies++;
     res.cancelled += await cancelPlanned(sb, from, "they wrote in");
     await sb.from("outreach_prospects").update({ status: "replied" }).ilike("email", from).in("status", ["prospected", "contacted", "emailed", "followed_up"]); // "contacted" = naturopath loader (12/17)
+    // Same treatment for the address we actually wrote to, when they answered from another one.
+    const alt = await wroteToInstead(sb, from, subj);
+    if (alt) {
+      await event(sb, alt, "reply", null, { subject: subj, snippet: words.slice(0, 240), answered_from: from });
+      res.cancelled += await cancelPlanned(sb, alt, `they wrote in from ${from}`);
+      await sb.from("outreach_prospects").update({ status: "replied" }).eq("email", alt).in("status", ["prospected", "contacted", "emailed", "followed_up"]);
+    }
     if (UNSUB.test(words) || UNSUB_NO.test(words) || UNSUB.test(subj.replace(/^re:\s*/i, "")) || DONE.test(words)) {
       await suppress(sb, from, "asked to stop");
       await event(sb, from, "unsubscribe", id, { snippet: words.slice(0, 240) });
+      if (alt) {
+        await suppress(sb, alt, `asked to stop (from ${from})`);
+        await event(sb, alt, "unsubscribe", null, { snippet: words.slice(0, 240), answered_from: from });
+      }
       res.unsubscribes++;
       await trashMsg(token, id);
     } else if (SAMPLE_OFFER.test(subj) && !/did the samples/i.test(subj) && SAMPLE_YES.test(words) && !SAMPLE_INFO_ONLY.test(words)) {
@@ -159,7 +192,7 @@ export async function scanInbox(sb: SupabaseClient, token: string, s: Settings) 
           // orders inbox ourselves; without an address Darrin still handles it by hand.
           const { data: have } = await sb.from("sample_requests").select("id").ilike("email", from).limit(1);
           if (!have?.length) {
-            const { data: p } = await sb.from("outreach_prospects").select("id, name, business, type").ilike("email", from).limit(1).maybeSingle();
+            const { data: p } = await sb.from("outreach_prospects").select("id, name, business, type").ilike("email", alt || from).limit(1).maybeSingle();
             const shipToken = crypto.randomUUID().replace(/-/g, "");
             const tubes = /3 free tubes/i.test(subj) ? 3 : 1;
             const fullText = await getText(token, id).catch(() => m.snippet);
