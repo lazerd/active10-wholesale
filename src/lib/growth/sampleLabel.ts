@@ -50,7 +50,8 @@ export async function makeSampleLabel(sb: SupabaseClient, requestId: string, rep
   if (!(await stampsConnected())) return { ok: false, why: "Stamps.com is not connected yet" };
   const { data: row } = await sb.from("sample_requests").select("*").eq("id", requestId).maybeSingle();
   if (!row) return { ok: false, why: "sample request not found" };
-  if (row.label_id) return { ok: false, why: `a label was already bought (tracking ${row.label_tracking})` };
+  // Labels bought by hand on Stamps.com have a tracking number but no label_id.
+  if (row.label_id || row.label_tracking) return { ok: false, why: `a label was already bought (tracking ${row.label_tracking})` };
   const raw = await extractAddress(replyText, { business: row.business, name: row.name });
   if (!raw) return { ok: false, why: "couldn't read a full street address in their reply" };
   const v = await validateAddress(raw);
