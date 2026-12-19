@@ -33,6 +33,29 @@ const SAMPLE_YES = /\b\d{5}(-\d{4})?\b|\b(yes|sure|please send|send (me |us |the
 /** Only the words they typed — drop the quoted original (which contains our own "no thanks" footer). */
 const ownWords = (snippet: string) => snippet.split(/\bOn [^\n]{0,90}wrote:|-----Original Message-----|From: /i)[0];
 
+/**
+ * Everything THEY wrote in a full message: the text above the quoted letter plus a signature sitting
+ * below it. Some mail apps put the signature (often the only place with the address) under the quote,
+ * so the pack slip went out without it (12/18/26, Pristine Naturopathic).
+ */
+export function replyBody(full: string): string {
+  let t = full.split(/<!doctype|<html|<head|<div|<p\b|<br|<span|<table/i)[0];
+  if (!t.trim()) {
+    // HTML-only reply: drop the quoted block, then the tags.
+    t = full.replace(/<(style|script|head)\b[\s\S]*?<\/\1>/gi, "").split(/<blockquote|<div[^>]*(gmail_quote|divRplyFwdMsg|appendonsend)/i)[0]
+      .replace(/<br\s*\/?>|<\/(p|div|tr|li|h\d)>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&");
+  }
+  const top = t.split(/\n>|(?:^|\n)On [^\n]*\n?[^\n]*wrote:|-----Original Message-----|\n_{10,}|\n\*?From: /i)[0].trim();
+  const lines = t.split(/\r?\n/);
+  let last = -1;
+  lines.forEach((l, i) => { if (/^\s*>/.test(l)) last = i; });
+  const sig = last < 0 ? "" : lines.slice(last + 1).join("\n").trim().slice(0, 800);
+  return sig && !top.includes(sig) ? `${top}\n\n${sig}` : top;
+}
+
+/** A ZIP, or a street line when they left the ZIP off ("5301 Providence Rd, Suite 80, Virginia Beach, VA"). */
+export const hasAddr = (t: string) => /\b\d{5}(-\d{4})?\b|\b\d{1,5} [^\n]{2,40}\b(st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|way|hwy|highway|pkwy|parkway|ct|court|pl|place|suite|ste)\b/i.test(t);
+
 async function event(sb: SupabaseClient, email: string, kind: string, gmailId: string | null, meta: any = {}) {
   await sb.from("growth_events").insert({ email: email.toLowerCase(), kind, gmail_id: gmailId, meta }); // unique (gmail_id, kind) makes re-runs no-ops
 }
@@ -140,19 +163,18 @@ export async function scanInbox(sb: SupabaseClient, token: string, s: Settings) 
             const shipToken = crypto.randomUUID().replace(/-/g, "");
             const tubes = /3 free tubes/i.test(subj) ? 3 : 1;
             const fullText = await getText(token, id).catch(() => m.snippet);
-            const hasZip = /\b\d{5}(-\d{4})?\b/.test(ownWords(fullText));
+            const body = replyBody(fullText);
+            const hasAddress = hasAddr(body);
             const { data: newRow, error: insErr } = await sb.from("sample_requests").insert({
               name: p?.name || p?.business || from, business: p?.business || null, email: from, type: p?.type || "chiropractor",
               status: "requested", tubes, packets: tubes === 3 ? 0 : 6, notes: "auto-logged from their reply", prospect_id: p?.id || null,
               ship_token: shipToken, thread_id: m.threadId, thread_subject: subj, thread_msgid: m.h["message-id"] || null, request_text: words.slice(0, 600),
             }).select("id").single();
-            if (!insErr && hasZip) {
+            if (!insErr && hasAddress) {
               const who = p?.business || p?.name || from;
               // The snippet is ~200 chars, so addresses in a signature got cut off (12/17/26, Market
               // Place Naturopathic: June got a slip with no address). Use the whole message, minus the
               // quoted original, so the signature block with the address comes along.
-              const full = fullText;
-              const body = (full.split(/\n>|\nOn [^\n]*\n?[^\n]*wrote:|-----Original Message-----/i)[0] || full).trim();
               // No link or extra step for June (Darrin 12/9/26): she ships as usual and the tracking is
               // picked up from the Stamps.com history, which then emails the customer.
               // June OK'd getting the label itself (Darrin 12/18/26): buy a 4x6 Stamps.com label for the
